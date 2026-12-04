@@ -75,6 +75,41 @@ class PluginSmokeTest {
     }
 
     @Nested
+    inner class SpringBootConfigurationProcessorPlugin {
+
+        @Test
+        fun `adds the BOM-aligned configuration processor and keeps additional metadata out of the jar`() {
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Feature.SPRING_BOOT_CONFIGURATION_PROCESSOR}")
+                    }
+
+                    tasks.register("describe") {
+                        val processors = configurations.getByName("annotationProcessor").dependencies
+                            .map { it.group + ":" + it.name }
+                        val jarExcludes = tasks.named<Jar>("jar").map { it.excludes.toList() }
+                        doLast {
+                            println("processors=" + processors.sorted().joinToString())
+                            println("jarExcludes=" + jarExcludes.get().joinToString())
+                        }
+                    }
+                    """.trimIndent()
+                )
+
+            val result = fixture().build("describe")
+
+            assertThat(result.output).contains(
+                "processors=org.springframework.boot:spring-boot-configuration-processor, " +
+                    "org.springframework.boot:spring-boot-dependencies"
+            )
+            assertThat(result.output).contains("jarExcludes=META-INF/additional-spring-configuration-metadata.json")
+        }
+    }
+
+    @Nested
     inner class SpringBootTestPlugin {
 
         @Test
@@ -267,6 +302,62 @@ class PluginSmokeTest {
             val result = fixture().help()
 
             assertThat(result.taskSucceeded(":help")).isTrue()
+        }
+    }
+
+    @Nested
+    inner class QualityLifecycleGraph {
+
+        private fun plannedTasks(task: String): List<String> {
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Bundle.SPRING_BOOT_COMPLETE_APPLICATION}")
+                    }
+                    """.trimIndent()
+                )
+                .withProperties("groupId" to "com.example.test")
+            return fixture().build(task, "--dry-run").output.lines()
+                .filter { it.startsWith(":") }
+                .map { it.substringBefore(' ') }
+        }
+
+        @Test
+        fun `qualityFast runs formatting check and static style checks but no deep analysis`() {
+            val tasks = plannedTasks("qualityFast")
+
+            assertThat(tasks).contains(":spotlessCheck", ":checkstyleMain", ":pmdMain", ":compileJava")
+            assertThat(tasks).noneMatch { it.startsWith(":spotbugs") }
+            assertThat(tasks).doesNotContain(":detectClasspathCollisions", ":spotlessApply")
+            assertThat(tasks).noneMatch { it.contains("projectHealth", ignoreCase = true) }
+        }
+
+        @Test
+        fun `qualityGate checks formatting without rewriting sources`() {
+            val tasks = plannedTasks("qualityGate")
+
+            assertThat(tasks).contains(":spotlessCheck", ":detectClasspathCollisions")
+            assertThat(tasks).doesNotContain(":spotlessApply")
+        }
+
+        @Test
+        fun `qualityFix applies formatting`() {
+            val tasks = plannedTasks("qualityFix")
+
+            assertThat(tasks).contains(":spotlessApply").doesNotContain(":spotlessCheck")
+        }
+
+        @Test
+        fun `no quality lifecycle reaches AOT processing or the SBOM`() {
+            listOf("qualityFast", "qualityCheck", "qualityGate", "check").forEach { lifecycle ->
+                val tasks = plannedTasks(lifecycle)
+
+                assertThat(tasks).`as`(lifecycle).noneMatch {
+                    it.contains("Aot") || it.startsWith(":cyclonedx")
+                }
+            }
         }
     }
 }

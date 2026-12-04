@@ -49,6 +49,13 @@ val antoraConfig = extensions.create<AntoraConfigExtension>("antoraConfig")
 
 antoraConfig.staticFilePatterns.conventionFromProperty(project, PropertyKeys.Antora.STATIC_FILE_PATTERNS, Defaults.Antora.STATIC_FILE_PATTERNS)
 
+node {
+    workDir.set(layout.buildDirectory.dir("node/nodejs"))
+    npmWorkDir.set(layout.buildDirectory.dir("node/npm"))
+    yarnWorkDir.set(layout.buildDirectory.dir("node/yarn"))
+    pnpmWorkDir.set(layout.buildDirectory.dir("node/pnpm"))
+}
+
 antora { packages.put("@antora/lunr-extension", "latest") }
 
 tasks.named("antora") {

@@ -165,3 +165,67 @@ plugins {
 [libraries]
 ultima-nexus-jvm-frontend-htmx = { module = "dev.daymor.ultimanexus.jvm:frontend-htmx", version = "latest.release" }
 ----
+
+== Translation Check
+
+Reports message-bundle keys that a translated language does not cover. Works on any
+JVM project with `messages.properties`-style bundles — nothing about it is specific to
+a framework or a rendering backend.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.translation-check`
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.translation.check)
+}
+----
+
+It registers `checkTranslations`, wired into `check`. Every
+`messages_<language>.properties` beside the reference bundle is compared against the
+keys that bundle declares, plus any generated key source:
+
+[source]
+----
+> Task :app:checkTranslations
+Incomplete translations:
+  fr: 2 untranslated key(s) — ultima-nexus.field.track.durationseconds, ultima-nexus.field.track.tracknumber
+----
+
+A partly translated language is normal while work is in progress, so the task warns by
+default and fails only when asked:
+
+[source,kotlin]
+----
+translationCheck {
+    // Warn locally; refuse an incomplete language in CI.
+    strict.set(providers.environmentVariable("CI").isPresent)
+}
+----
+
+=== Configuration
+
+[cols="1,2,3"]
+|===
+| Property | Default | Purpose
+
+| `basename`
+| `messages`
+| The bundle basename, without a language suffix.
+
+| `messagesDir`
+| `src/main/resources`
+| Where the bundles live.
+
+| `generatedKeySources`
+| the Ultima Nexus template
+| Extra properties files whose keys a language must also cover. Clear it on a project
+  that generates none.
+
+| `strict`
+| `false`
+| Whether a missing key fails the build rather than warning.
+|===
+
+NOTE: Bundles are read as UTF-8, not the ISO-8859-1 that `Properties.load(InputStream)`
+defines — so non-Latin translations are compared correctly rather than as mojibake.

@@ -21,7 +21,8 @@ import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 /**
  * Feature plugin for Antora UI bundle generation.
  * Provides tasks for building, previewing, and packaging
- * Antora UI bundles using Gulp.
+ * Antora UI bundles using Gulp. Every Gulp task installs the npm
+ * dependencies first, so a clean checkout builds without manual steps.
  *
  * Usage:
  * ```kotlin
@@ -31,6 +32,15 @@ import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
  * ```
  */
 plugins { id("com.github.node-gradle.node") }
+
+node {
+    workDir.set(layout.buildDirectory.dir("node/nodejs"))
+    npmWorkDir.set(layout.buildDirectory.dir("node/npm"))
+    yarnWorkDir.set(layout.buildDirectory.dir("node/yarn"))
+    pnpmWorkDir.set(layout.buildDirectory.dir("node/pnpm"))
+}
+
+tasks.withType<NpxTask>().configureEach { dependsOn(tasks.named("npmInstall")) }
 
 tasks.register<NpxTask>("antoraUIBundle") {
     group = Defaults.TaskGroup.DOCUMENTATION

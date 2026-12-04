@@ -23,6 +23,7 @@ import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNu
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.conventionFromProperty
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyAsInt
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.TestTimeouts
 
 /**
  * Unit Test Plugin
@@ -50,6 +51,11 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  *   test.showStandardStreams=false
  *   test.fileEncoding=UTF-8
  *   test.useByteBuddyAgent=true
+ *
+ * Timeouts: every test may run 2 minutes (JUnit Jupiter default timeout, covering lifecycle methods) and the
+ * task 15 minutes (Gradle Test.timeout), so a hang fails instead of blocking the build. Change or disable
+ * with test.timeout.junit / test.timeout.gradle or test.suite.test.timeout.junit / .timeout.gradle
+ * (`off` or `0` disables). See TestTimeouts.
  */
 
 plugins {
@@ -86,6 +92,8 @@ dependencies {
     Defaults.ConfigurationName.BYTE_BUDDY_AGENT(libs?.let { getLibraryOrNull(it, "byte-buddy-agent") } ?: Fallbacks.BYTE_BUDDY_AGENT)
 }
 
+val timeouts = TestTimeouts.resolve(TestTimeouts.UNIT_SUITE_NAME) { key -> project.findPropertyOrNull(key) }
+
 testing.suites.named<JvmTestSuite>("test") {
     useJUnitJupiter()
     targets.named("test") {
@@ -95,6 +103,7 @@ testing.suites.named<JvmTestSuite>("test") {
             testLogging.showStandardStreams = testConfig.showStandardStreams.get()
             maxHeapSize = testConfig.maxHeapSize.get()
             systemProperty("file.encoding", testConfig.fileEncoding.get())
+            TestTimeouts.apply(this, timeouts)
 
             if (testConfig.useByteBuddyAgent.get()) {
                 jvmArgumentProviders.add(

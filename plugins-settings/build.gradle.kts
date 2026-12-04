@@ -25,9 +25,18 @@ dependencies {
     implementation(libs.gradle.pre.commit.git.hooks)
     implementation(libs.gradleup.nmcp.settings)
     implementation(libs.gradle.develocity)
+    implementation(libs.foojay.resolver)
 }
 
-val writeVersionProperties by tasks.registering(WriteProperties::class) {
+testing.suites.named<JvmTestSuite>("test") {
+    useJUnitJupiter()
+    dependencies {
+        implementation(libs.assertj.core)
+        implementation(libs.ultima.nexus.jvm.core)
+    }
+}
+
+val writeVersionProperties = tasks.register<WriteProperties>("writeVersionProperties") {
     destinationFile = layout.buildDirectory.file("resources/main/ultima-nexus-jvm-gradle.properties")
     property("version", project.version.toString())
     comment = "Auto-generated during build - do not edit manually"

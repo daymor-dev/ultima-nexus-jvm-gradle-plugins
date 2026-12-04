@@ -18,11 +18,18 @@ import com.github.spotbugs.snom.Confidence
 import com.github.spotbugs.snom.Effort
 import com.github.spotbugs.snom.SpotBugsTask
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
+import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.createCheckConfiguration
-import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.resolveCheckJarOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.readFromJarOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.CheckJarResolution
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.QualityConfigGuard
+import dev.daymor.ultimanexus.jvm.gradle.util.QualityLifecycle
+import dev.daymor.ultimanexus.jvm.gradle.util.QualityReportWiring
+import dev.daymor.ultimanexus.jvm.gradle.util.QualitySourceSets
+import dev.daymor.ultimanexus.jvm.gradle.util.SpotBugsAnnotationAdvice
 import dev.daymor.ultimanexus.jvm.gradle.util.SpotBugsFilterMerger
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.conventionFromProperty
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
@@ -39,7 +46,7 @@ import org.gradle.jvm.tasks.Jar
  * spotbugsConfig {
  *     ignoreFailures = false
  *     showStackTraces = true
- *     showProgress = true
+ *     showProgress = false
  *     effort = "MAX"
  *     reportLevel = "LOW"
  *     excludeFilterFile = "config/spotbugs/exclude-filter.xml"
@@ -51,12 +58,17 @@ import org.gradle.jvm.tasks.Jar
  * ```properties
  * spotbugs.ignoreFailures = false
  * spotbugs.showStackTraces = true
- * spotbugs.showProgress = true
+ * spotbugs.showProgress = false
  * spotbugs.effort = MAX
  * spotbugs.reportLevel = LOW
  * spotbugs.excludeFilterFile = config/spotbugs/exclude-filter.xml
  * spotbugs.useAuxClasspath = true
+ * spotbugs.additionalSourceSets = integrationTest,functionalTest
  * ```
+ *
+ * SpotBugs analyses the `main` source set only; the tasks of every other source set are disabled unless
+ * `spotbugs.additionalSourceSets` lists the source set. When `qualityCheck` or `qualityGate` is requested the
+ * tool reports without failing its own task and `qualityReport` fails the build with the merged result.
  */
 plugins {
     java
@@ -78,7 +90,7 @@ val spotbugsConfig = extensions.create<SpotbugsConfigExtension>("spotbugsConfig"
 
 spotbugsConfig.ignoreFailures.conventionFromProperty(project, PropertyKeys.SpotBugs.IGNORE_FAILURES, false)
 spotbugsConfig.showStackTraces.conventionFromProperty(project, PropertyKeys.SpotBugs.SHOW_STACK_TRACES, true)
-spotbugsConfig.showProgress.conventionFromProperty(project, PropertyKeys.SpotBugs.SHOW_PROGRESS, true)
+spotbugsConfig.showProgress.conventionFromProperty(project, PropertyKeys.SpotBugs.SHOW_PROGRESS, false)
 spotbugsConfig.effort.convention(project.findPropertyOrNull(PropertyKeys.SpotBugs.EFFORT) ?: Defaults.SPOTBUGS_EFFORT)
 spotbugsConfig.reportLevel.convention(project.findPropertyOrNull(PropertyKeys.SpotBugs.REPORT_LEVEL) ?: Defaults.SPOTBUGS_REPORT_LEVEL)
 spotbugsConfig.excludeFilterFile.conventionFromProperty(project, PropertyKeys.SpotBugs.EXCLUDE_FILTER_FILE)
@@ -90,17 +102,39 @@ val checkArtifactConfig: Configuration by lazy {
     createCheckConfiguration(Defaults.ConfigurationName.SPOTBUGS_CHECK_ARTIFACT, libs)
 }
 
-val checkJarFile: File? by lazy {
-    checkArtifactConfig.resolveCheckJarOrNull()
+val checkResolution: CheckJarResolution by lazy {
+    CheckJarResolution.of(checkArtifactConfig)
 }
 
-val resolvedBaseFilterFile: File? by lazy {
+val checkJarFile: File? by lazy {
+    checkResolution.jar
+}
+
+val additionalSourceSets: Set<String> =
+    QualitySourceSets.parseList(project.findPropertyOrNull(PropertyKeys.SpotBugs.ADDITIONAL_SOURCE_SETS))
+
+val allowGenericDefaults: Boolean =
+    project.findPropertyOrNull(PropertyKeys.QualityCheck.ALLOW_GENERIC_DEFAULTS)?.toBoolean() ?: false
+
+val configGuardMessage: String? by lazy {
+    val customFilter = spotbugsConfig.excludeFilterFile.orNull
+    customFilter?.let {
+        QualityConfigGuard.missingCustomFile("SpotBugs", PropertyKeys.SpotBugs.EXCLUDE_FILTER_FILE, file(it))
+    } ?: QualityConfigGuard.genericFallback(
+        tool = "SpotBugs",
+        hasCustomConfig = customFilter != null,
+        artifactResolved = checkJarFile != null,
+        resolutionFailure = checkResolution.failure,
+        allowGenericDefaults = allowGenericDefaults,
+    )
+}
+
+val baseFilterXml: String? by lazy {
     val customExcludeFilterFile = spotbugsConfig.excludeFilterFile.orNull
     when {
-        customExcludeFilterFile != null -> file(customExcludeFilterFile)
-        checkJarFile != null -> zipTree(checkJarFile!!)
-            .matching { include("spotbugs-filter.xml") }
-            .singleOrNull()
+        customExcludeFilterFile != null ->
+            file(customExcludeFilterFile).takeIf { it.exists() }?.readText(Charsets.UTF_8)
+        checkJarFile != null -> readFromJarOrNull(checkJarFile!!, "spotbugs-filter.xml")
         else -> null
     }
 }
@@ -114,16 +148,13 @@ val mergedFilterFile: Provider<RegularFile> =
 val mergeSpotBugsFilter = tasks.register("mergeSpotBugsFilter") {
     group = Defaults.TaskGroup.VERIFICATION_OTHER
     description = "Merges the base SpotBugs filter with annotation-processor-generated filter fragments."
-    dependsOn(tasks.named("compileJava"))
+    mustRunAfter(tasks.named("compileJava"))
 
-    val baseFilter: File? = resolvedBaseFilterFile
-    val baseXml: String? = baseFilter?.takeIf { it.exists() }?.readText(Charsets.UTF_8)
+    val baseXml: String? = baseFilterXml
     val generatedDir: File = generatedFilterDir.get().asFile
     val mergedOut: File = mergedFilterFile.get().asFile
 
-    if (baseFilter != null) {
-        inputs.file(baseFilter).withPropertyName("baseFilter")
-    }
+    inputs.property("baseFilter", baseXml).optional(true)
     inputs.files(project.fileTree(generatedDir) { include("*.xml") })
         .withPropertyName("generatedFilters")
         .optional()
@@ -146,13 +177,14 @@ val mergeSpotBugsFilter = tasks.register("mergeSpotBugsFilter") {
 }
 
 spotbugs {
-    ignoreFailures = spotbugsConfig.ignoreFailures.get()
+    ignoreFailures = spotbugsConfig.ignoreFailures.get() ||
+        QualityLifecycle.isRequested(gradle.startParameter.taskNames)
     showStackTraces = spotbugsConfig.showStackTraces.get()
     showProgress = spotbugsConfig.showProgress.get()
     effort = Effort.valueOf(spotbugsConfig.effort.get().uppercase())
     reportLevel = Confidence.valueOf(spotbugsConfig.reportLevel.get().uppercase())
 
-    if (resolvedBaseFilterFile != null) {
+    if (baseFilterXml != null) {
         excludeFilter = mergedFilterFile.get().asFile
     }
 }
@@ -160,8 +192,31 @@ spotbugs {
 tasks.withType<SpotBugsTask> {
     group = Defaults.TaskGroup.VERIFICATION_OTHER
     reports.create("html") { required = true }
+    reports.create("xml") { required = true }
     mustRunAfter(tasks.withType<Pmd>())
-    dependsOn(mergeSpotBugsFilter)
+    dependsOn(mergeSpotBugsFilter, tasks.named("compileJava"))
+}
+
+tasks.withType<SpotBugsTask>().configureEach {
+    if (!QualitySourceSets.spotBugsTaskEnabled(name, additionalSourceSets)) {
+        enabled = false
+    }
+    configGuardMessage?.let { doFirst(QualityConfigGuard.failFirst(it)) }
+}
+
+val qualityReport = QualityReportWiring.register(project)
+
+if (QualityLifecycle.runsSpotBugs(gradle.startParameter.taskNames)) {
+    qualityReport.configure {
+        spotBugsReports.from(
+            provider {
+                tasks.withType<SpotBugsTask>()
+                    .filter { QualitySourceSets.spotBugsTaskEnabled(it.name, additionalSourceSets) }
+                    .map { it.reports.getByName("xml").outputLocation.get().asFile }
+            }
+        )
+        mustRunAfter(tasks.withType<SpotBugsTask>())
+    }
 }
 
 tasks.withType<Jar>().configureEach {
@@ -182,6 +237,23 @@ if (spotbugsConfig.useAuxClasspath.get()) {
 
 project.configureAllCheckTasksWithJavaPlugin<SpotBugsTask>()
 
+/**
+ * Reports whether this module's own sources carry `@SuppressFBWarnings`,
+ * and so whether its published classes will reference it.
+ */
+plugins.withId(PluginIds.Check.DEPENDENCIES) {
+    SpotBugsAnnotationAdvice.allowApi(extensions.findByName("dependencyAnalysis"))
+}
+
+fun carriesSpotBugsAnnotation(): Boolean {
+
+    val mainJava = project.file("src/main/java")
+
+    return mainJava.isDirectory &&
+        mainJava.walkTopDown()
+            .any { it.isFile && it.extension == "java" && it.readText().contains("SuppressFBWarnings") }
+}
+
 val spotbugsAnnotations: String = "spotbugs-annotations"
 
 libs?.let { catalog ->
@@ -189,6 +261,11 @@ libs?.let { catalog ->
         dependencies {
             compileOnly(spotbugsLib)
             testCompileOnly(spotbugsLib)
+            plugins.withId("maven-publish") {
+                if (carriesSpotBugsAnnotation()) {
+                    add(Defaults.DependencyScope.API, spotbugsLib)
+                }
+            }
         }
     }
 }

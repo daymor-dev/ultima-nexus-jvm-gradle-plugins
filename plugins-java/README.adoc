@@ -25,6 +25,9 @@ All plugins support configuration via extension DSL or gradle.properties.
 |`dev.daymor.ultimanexus.jvm.gradle.feature.compile-java`
 |Java compilation with toolchain support (default: Java 25)
 
+|`dev.daymor.ultimanexus.jvm.gradle.feature.error-prone`
+|Opt-in Error Prone with NullAway on the compile task (`errorprone.enabled=true`; off by default)
+
 |`dev.daymor.ultimanexus.jvm.gradle.feature.java-application`
 |Java application mode (applies `application` plugin)
 

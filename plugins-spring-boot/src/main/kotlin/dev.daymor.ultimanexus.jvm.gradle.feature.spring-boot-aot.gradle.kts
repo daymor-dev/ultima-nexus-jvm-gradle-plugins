@@ -47,11 +47,17 @@ val hasMainSource = project.file("src/main/java").exists()
 
 tasks.matching { it.name == "processAot" }.configureEach {
     enabled = hasMainSource
+
+    if (this is JavaExec) {
+        maxHeapSize = "1g"
+    }
 }
 
 tasks.matching { it.name == "processTestAot" }.configureEach {
     enabled = hasMainSource
     if (this is JavaExec) {
+        maxHeapSize = "1g"
+
         val taskClasspath = classpath
         onlyIf {
             taskClasspath.any { it.name.startsWith("spring-boot-test-") }

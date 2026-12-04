@@ -54,7 +54,72 @@ jooqCodegenConfig {
 | `forcedType { … }`
 | —
 | Repeatable forced-type override (matcher plus `name` or `userType` + `converter`)
+
+| `schemaFromAnnotationProcessor`
+| `false`
+| Runs a schema-extraction pass before codegen, for a project whose SQL its own annotation processor emits
+
+| `schemaProcessorOption`
+| —
+| The `-A` option selecting the processor's schema-only pass (without the `-A`)
+
+| `schemaResourcePath`
+| `classes/META-INF/db`
+| Where inside the extraction output the emitted SQL lands
 |===
+
+=== Schema Emitted By An Annotation Processor
+
+A jOOQ adapter is compiled against the `Tables.*` jOOQ derives from a schema, and in some projects
+that schema is itself emitted by the project's own annotation processor. One compile cannot both
+emit the schema and compile against tables that do not exist yet, so the build needs two passes.
+
+Set `schemaFromAnnotationProcessor` and the plugin runs both itself — an `extractJooqSchema` task
+runs the processor with `-proc:only` into a throwaway output, feeds the result to codegen, and the
+normal compile then builds against the generated tables. `scriptsDir` defaults to the extraction
+output, so a project in this mode does not set it:
+
+[source,kotlin]
+----
+jooqCodegenConfig {
+    basePackage = "com.example.app.jooq"
+    schemaFromAnnotationProcessor = true
+    schemaProcessorOption = "com.example.phase=migrations"
+}
+----
+
+The processor's schema pass runs before the jOOQ tables exist (it only emits what the build needs to
+generate them), so a hand-written class that uses a type the full build generates — a repository, a mapper, the jOOQ
+`Tables.*` themselves — does not resolve in it. The pass therefore tolerates exactly two kinds of
+compile error, identified by javac's diagnostic code rather than its localized message:
+
+* "cannot find symbol" (`compiler.err.cant.resolve` and its variants), and
+* "package does not exist" (`compiler.err.doesnt.exist`).
+
+They are written to `build/generated-jooq-schema/javac-diagnostics.txt` and shown at `--info`, never
+on the default output: an `error:` line a reader is told to ignore teaches them to ignore every
+`error:` line. The pass cannot tell a type the full build generates from a mistyped one, and does
+not need to: the normal compile resolves the same sources against the generated stack and fails on
+a symbol that is still missing.
+
+The pass fails the build, with the offending diagnostics in the message, on:
+
+* any other compile error — a syntax error, an error the processor reports, a duplicate type;
+* an annotation processor that throws, with the processor's exception as the cause;
+* a pass that emits no `.sql` file under `schemaResourcePath`.
+
+It runs javac through the `javax.tools` API in a worker process on the project's Java toolchain —
+the same pass, and the same rule, as the protobuf codegen's `extractProtoSchema`
+(see xref:transport-plugins.adoc[Transport Plugins]). javac's command line cannot do this: with its diagnostics
+redirected it drops a crashing processor's stack trace, and a build that tolerates its exit status
+cannot tell a crash from an expected error, so jOOQ would generate from a missing or partial schema.
+Warnings are recorded, not enforced: the normal compile applies the project's warning policy. The
+worker gets Gradle's worker heap default; a large module raises it with
+`extractJooqSchema { workerMaxHeapSize = "1g" }`. The task is cacheable and compatible with the
+configuration cache; it is skipped when `schemaFromAnnotationProcessor` is `false`.
+
+The pass reads the main source set without `build/generated-sources/jooq`: tables an earlier build
+generated would otherwise change what the pass sees from one build to the next.
 
 === Version Catalog Overrides
 
@@ -94,11 +159,57 @@ The target database is supplied through the standard Flyway extension (`flyway {
     -Pflyway.user=app -Pflyway.password=secret
 ----
 
+== Migration Lock Plugin
+
+Keeps generated migration versions append-only, the way dependency locking keeps resolved versions stable. A code generator that emits versioned migrations while compiling — a javac annotation processor, or a Kotlin symbol processor when the project applies KSP — is handed the committed lock file's path through a processor option; it gives every script the lock names its recorded version, gives a new script the next free one, and writes the updated lock beside its output. An existing script is therefore never renumbered when a table is added — Flyway refuses a database whose applied versions moved.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.migration-lock`
+
+[source,kotlin]
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.migration-lock")
+}
+----
+
+[cols="1,3"]
+|===
+| Task | What it does
+
+| `updateMigrationLock`
+| Copies the lock the generator wrote over the committed one. Run it after adding a table, and commit `migrations.lock`.
+
+| `verifyMigrationLock`
+| Part of `check`. Fails when the committed lock does not match what the build generates, naming the task that fixes it.
+|===
+
+[cols="1,1,2"]
+|===
+| Property | Default | Meaning
+
+| `migrationLock.lockFile`
+| `migrations.lock`
+| The committed lock file.
+
+| `migrationLock.generatedLock`
+| `build/classes/java/main/META-INF/db/migration.lock`; with KSP, `build/generated/ksp/main/resources/META-INF/db/migration.lock`
+| Where the generator writes the updated lock.
+
+| `migrationLock.processorOption`
+| `ultimanexus.migration.lock`
+| The processor option the committed lock's path is passed under.
+|===
+
+The first build of a project has no lock yet: the generator numbers the scripts in declaration order and writes a lock recording exactly that, so `updateMigrationLock` adopts the current numbering unchanged. The Ultima Nexus application bundle applies this plugin for every archetype except `entity-only`, whose generators write no migrations.
+
 == Liquibase Plugin
 
 Wires Liquibase's build-time tasks (`update`, `status`, `validate`, …) to a changelog file, and orders every Liquibase task after `compileJava`. A CI or pre-deploy step can then update and validate a real database from that changelog without running the application. Liquibase core and picocli are added to the `liquibaseRuntime` configuration automatically; the consumer adds its JDBC driver.
 
 The `changelogFile` property defaults to `build/classes/java/main/META-INF/db/changelog/db.changelog-master.sql` — where a code generator that emits a changelog during `compileJava` writes it, so a project whose changelog is generated needs no configuration. A project with a hand-written changelog overrides the one property.
+
+.Licence
+NOTE: `liquibase-core` is resolved from Maven Central into the consuming build; this plugin set does not bundle or redistribute it. Since version 5.0 Liquibase Community is licensed under the Functional Source License 1.1 with an Apache-2.0 future licence (FSL-1.1-ALv2), not Apache-2.0: it is source-available and not OSI-approved open source. Running it in development, test and production is permitted; the FSL excludes only a competing commercial use, such as offering Liquibase itself as a product or service. Each release converts to Apache-2.0 two years after it ships. The last Apache-2.0 line, 4.33.0, no longer receives security fixes, so this plugin uses the supported 5.x line. The Liquibase Gradle plugin (Apache-2.0) requires Liquibase core on the build classpath, so the core is not optional here. A build that must not use FSL-licensed code does not apply this plugin and uses the Flyway plugin instead. Sources: https://docs.liquibase.com/community/release-notes/5-0, https://fsl.software/ (checked 2026-11-26).
 
 Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.liquibase`
 

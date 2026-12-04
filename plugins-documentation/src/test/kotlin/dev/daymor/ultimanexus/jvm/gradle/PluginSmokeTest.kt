@@ -72,6 +72,35 @@ class PluginSmokeTest {
 
             assertThat(result.taskSucceeded(":help")).isTrue()
         }
+
+        @Test
+        fun `antora-ui gulp tasks install npm dependencies first`() {
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Feature.ANTORA_UI}")
+                    }
+
+                    tasks.register("showUiDependencies") {
+                        doLast {
+                            listOf("antoraUIBundle", "antoraUIBundleKeepPreview", "antoraUIPreview").forEach {
+                                val names = tasks.getByName(it).taskDependencies.getDependencies(null).map { d -> d.name }
+                                println("DEPS[${'$'}it]=${'$'}names")
+                            }
+                        }
+                    }
+                    """.trimIndent()
+                )
+
+            val output = fixture().build("showUiDependencies").output
+
+            assertThat(output).contains("DEPS[antoraUIBundle]=[", "npmInstall")
+            assertThat(output.lines().filter { it.startsWith("DEPS[") })
+                .hasSize(3)
+                .allMatch { it.contains("npmInstall") }
+        }
     }
 
     @Nested

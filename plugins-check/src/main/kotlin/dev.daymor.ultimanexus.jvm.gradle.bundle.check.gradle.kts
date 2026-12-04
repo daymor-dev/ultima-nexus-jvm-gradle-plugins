@@ -17,7 +17,7 @@
 /**
  * Bundle plugin for Java code quality checks.
  * Applies checkstyle, PMD, SpotBugs, Java formatting, Gradle formatting,
- * and dependency checks.
+ * dependency checks and the quality tools export.
  *
  * Usage:
  * ```kotlin
@@ -34,4 +34,5 @@ plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.check.format-java")
     id("dev.daymor.ultimanexus.jvm.gradle.check.format-gradle")
     id("dev.daymor.ultimanexus.jvm.gradle.check.dependencies")
+    id("dev.daymor.ultimanexus.jvm.gradle.check.quality-export")
 }

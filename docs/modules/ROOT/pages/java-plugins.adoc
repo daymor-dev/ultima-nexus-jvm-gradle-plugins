@@ -56,6 +56,11 @@ Archives produced by this plugin are configured for reproducibility:
 * No timestamps preserved
 * Standard file permissions (0664 for files, 0775 for directories)
 
+=== Error Prone (opt-in)
+
+`errorprone.enabled=true` adds Error Prone with NullAway to the main compile task.
+It is off by default and changes nothing for a build that does not set it; see xref:error-prone.adoc[Error Prone with NullAway].
+
 == Javadoc Plugin
 
 Configures Javadoc generation.

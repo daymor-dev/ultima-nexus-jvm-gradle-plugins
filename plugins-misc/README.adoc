@@ -139,7 +139,7 @@ plugins {
 The plugin automatically adds:
 
 * **Starter** (`implementation`) — the archetype's starter, selected by `ultimaNexusJvm.archetype`
-* **Annotations** (`compileOnly`) — `@GenerateStack`, `@GenerateApplication`, etc.
+* **Annotations** (`compileOnly`, on every source set: they are retained in the class file, so each test suite compiling against the main classes needs them) — `@GenerateStack`, `@GenerateApplication`, etc.
 * **Processor** (`annotationProcessor`) — selected from `ultimaNexusJvm.archetype` and `ultimaNexusJvm.useHibernate`
 * **Schema docs** (`generateSchemaDocs` task) — opt-in collection of the processor's generated Mermaid ER and DBML files into `build/schema-docs/`
 
@@ -247,7 +247,7 @@ plugins {
 ** GraalVM Native Image compilation (`nativeCompile`, `nativeTest`)
 ** Spring Boot AOT processing
 ** Ultima Nexus starter, annotations, and processor (auto-included)
-* Library bundle also includes Maven Central publishing
+* Library bundle also includes Maven Central publishing and the Ultima Nexus annotations (`compileOnlyApi`, so a module using a profile the library declares compiles against them)
 * Lombok support (main and test sources)
 * Documentation support (auto-detected if `antora-playbook.yml` exists)
 

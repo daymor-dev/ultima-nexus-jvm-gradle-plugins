@@ -1,0 +1,194 @@
+= Ultima Nexus - Multiplatform Module
+:toc: preamble
+:toclevels: 2
+
+Kotlin Multiplatform convention plugins for multiplatform libraries.
+
+IMPORTANT: This module depends on a pre-release Compose Multiplatform (1.13.0-beta02 at the time of writing; 1.13.0-rc01 was published on 2026-11-18, the latest stable is 1.12.2 and there is no stable 1.13.x yet: https://github.com/JetBrains/compose-multiplatform/releases, checked 2026-11-26). The framework's generated screens need Compose Multiplatform 1.13 with Material 3 1.5, so the module cannot move back to 1.12.x, and it moves to the stable 1.13.0 when JetBrains releases it. Kotlin 2.4.20 and the Android Gradle plugin 9.3.2 are stable releases.
+
+== Overview
+
+The `plugins-multiplatform` module declares one target set for a whole build, so every multiplatform module agrees on which platforms it ships for instead of each repeating the same block.
+
+* **Kotlin Multiplatform**: The target set, the JVM toolchain, and explicit API mode, configurable per module
+* **Publish Multiplatform**: POM metadata and signing over the publications the Kotlin plugin creates
+* **Bundle**: Layers the Ultima Nexus JVM multiplatform runtimes on top
+
+The feature plugin wires only the Kotlin tool and adds no dependencies of its own, so it works on any multiplatform library.
+
+== Plugins
+
+[cols="1,3"]
+|===
+|Plugin ID |Description
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-multiplatform`
+|Kotlin Multiplatform with a configurable target set, JVM toolchain and explicit API mode
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.publish-multiplatform`
+|Maven publishing for a multiplatform library: POM metadata and signing on every per-target publication
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.multiplatform-classpath` (settings plugin)
+|Loads the Kotlin, Compose and Android Gradle plugins once for every project, so no root `plugins` block or `buildscript` workaround is needed
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.android-application`
+|Installable Android application: manifest, Application class, redirect activity, network security configuration, `BuildConfig.BASE_URL`, launcher icons
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-wasm-web`
+|Servable web application: page, sign-in callback page, development proxy contexts, font preload, favicon and manifest
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.compose-desktop`
+|Installable desktop application with installer icons
+
+|`dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-multiplatform`
+|Bundle: the above plus the Ultima Nexus JVM multiplatform client, frontend, store and shell runtimes and the per-target HTTP client stack
+|===
+
+The Android, web and desktop plugins can generate their icon sets from one SVG (`ultimaNexusJvm.icons.source`). See the Antora page `multiplatform-plugins` for every property.
+
+== Installation
+
+Add to your version catalog (`gradle/libs.versions.toml`):
+
+[source,toml]
+----
+[versions]
+ultima-nexus-plugins = "latest.release"
+
+[plugins]
+ultimanexus-jvm-feature-kotlin-multiplatform = { id = "dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-multiplatform", version.ref = "ultima-nexus-plugins" }
+ultimanexus-jvm-bundle-multiplatform = { id = "dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-multiplatform", version.ref = "ultima-nexus-plugins" }
+----
+
+== Kotlin Multiplatform Plugin
+
+The default choice for any multiplatform library. It adds no dependencies of its own — the consumer declares what its source sets need.
+
+=== Usage
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.kotlin.multiplatform)
+}
+
+kotlin {
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(libs.kotlinx.coroutines.core)
+            }
+        }
+    }
+}
+----
+
+=== What It Does
+
+* Applies `org.jetbrains.kotlin.multiplatform`
+* Declares the targets named by `ultimaNexusJvm.multiplatform.targets`
+* Sets the JVM toolchain
+* Turns on explicit API mode, so a published module cannot leak an unintended public declaration it would then have to keep
+
+A target the running Kotlin version does not know fails the build with a message naming the target and listing what is supported, rather than being skipped — a silently dropped target would publish an artefact missing a platform its consumers asked for.
+
+=== Configuration
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.multiplatform.targets`
+|`jvm,android,iosArm64,iosSimulatorArm64,linuxX64,wasmJs`
+|The targets to declare, comma-separated. Supported: `jvm`, `android`, `linuxX64`, `linuxArm64`, `macosX64`, `macosArm64`, `iosX64`, `iosArm64`, `iosSimulatorArm64`, `wasmJs`. Building `android` needs the Android SDK, and the `ios*` and `macos*` targets need Xcode; a machine without one narrows the list.
+
+|`ultimaNexusJvm.multiplatform.android.namespace`
+|The project's group and name
+|The package the Android target's manifest and resources belong to. Only read when the list names `android`.
+
+|`ultimaNexusJvm.multiplatform.android.compileSdk`
+|`37`
+|The Android API level the shared code compiles against: `37`, or `37.1` for a minor release. A library can require the minor release (Compose Multiplatform 1.13 does, "requires ... to compile against version 37.1 or later"); the platform `android-37.1` must be installed. Anything else fails the build and names this property.
+
+|`ultimaNexusJvm.multiplatform.android.minSdk`
+|`24`
+|The oldest Android API level the shared code runs on.
+
+|`ultimaNexusJvm.multiplatform.jvmToolchain`
+|`25`
+|The JDK the JVM target compiles against.
+
+|`ultimaNexusJvm.multiplatform.explicitApi`
+|`true`
+|Whether public declarations must state their visibility and return types. Set to `false` for an application module that publishes nothing.
+|===
+
+The default list covers the platforms a shared module is normally written for. A module that ships somewhere narrower — or a build machine without the Android SDK or Xcode — names its own list instead.
+
+=== Overriding Per Module
+
+Set the property in the module's own `gradle.properties`, not in its `build.gradle.kts`:
+
+[source,properties]
+----
+# ultima-nexus-jvm-project/kmp/kmp-frontend/gradle.properties
+ultimaNexusJvm.multiplatform.targets = jvm,wasmJs
+----
+
+IMPORTANT: The plugin reads the property while the `plugins` block is being applied, which is before anything the build script itself assigns. A value set with `extra` in `build.gradle.kts` arrives too late and is silently ignored, leaving the default targets in place.
+
+== Publish Multiplatform Plugin
+
+Configures Maven publishing for a Kotlin Multiplatform library: POM metadata on every publication and GPG signing, matching what `feature.publish` does for a plain JVM library.
+
+It is a separate plugin because the two cannot share one implementation. `feature.publish` applies the `java` plugin and registers a single publication from `components["java"]`; a multiplatform project has no such component — the Kotlin plugin creates one publication per target plus a root one automatically — so this plugin configures the publications the Kotlin plugin already made rather than registering its own. Signing is attached per publication as each is created, and is only required when publishing to a remote repository, so `publishToMavenLocal` works on a machine with no signing key.
+
+=== Usage
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.kotlin.multiplatform)
+    alias(libs.plugins.ultimanexus.jvm.feature.publish.multiplatform)
+}
+----
+
+It reads the same `publish.*` Gradle properties as `feature.publish`, so a build configures both the same way.
+
+== Multiplatform Bundle
+
+For Ultima Nexus JVM projects with a multiplatform module the annotation processor generates into.
+
+=== Usage
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.bundle.multiplatform)
+}
+----
+
+=== What It Configures
+
+Everything from the feature plugin, plus these on `commonMain`:
+
+[source,kotlin]
+----
+kotlin {
+    sourceSets {
+        commonMain {
+            dependencies {
+                api("dev.daymor.ultimanexus.jvm:kmp-client:...")
+                api("dev.daymor.ultimanexus.jvm:kmp-frontend:...")
+                api("dev.daymor.ultimanexus.jvm:kmp-store:...")
+            }
+        }
+    }
+}
+----
+
+All three are added because the generated files reference each other: the screens call the client, and an offline repository sits between them. A module that generates only a client still resolves the other two without using them, which costs nothing at runtime and removes a wiring decision the consumer has no way to make correctly before generating.
+
+`kmp-shell` joins them, and the HTTP client stack (Ktor content negotiation and JSON everywhere, OkHttp on `jvmMain` and `androidMain`, Darwin on `appleMain`, the browser engine on `wasmJsMain`) is declared per source set; `ultimaNexusJvm.multiplatform.clientStack = false` switches it off.
+
+Versions resolve from the consumer's version catalog when present, otherwise from a pinned fallback.

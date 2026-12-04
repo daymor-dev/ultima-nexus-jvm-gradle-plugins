@@ -82,7 +82,7 @@ testing.suites.register<JvmTestSuite>("allTest") {
 }
 
 dependencies {
-    "allTestImplementation"(project)
+    "allTestImplementation"(dependencyFactory.createProjectDependency())
 }
 
 configurations.named("allTestImplementation") {

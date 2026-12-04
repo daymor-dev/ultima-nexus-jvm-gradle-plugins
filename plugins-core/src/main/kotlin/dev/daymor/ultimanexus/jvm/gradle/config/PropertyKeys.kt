@@ -41,6 +41,20 @@ object PropertyKeys {
 
     const val JDK_VERSION = "jdkVersion"
 
+    /** Opt-in Error Prone with NullAway (`feature.error-prone`); everything is off unless `enabled` is true. */
+    object ErrorProne {
+        const val ENABLED = "errorprone.enabled"
+        const val VERSION = "errorprone.version"
+        const val BUILTIN_WARNINGS = "errorprone.builtinWarnings"
+        const val TEST_CODE = "errorprone.testCode"
+        const val EXCLUDED_PATHS = "errorprone.excludedPaths"
+        const val NULLAWAY_VERSION = "errorprone.nullaway.version"
+        const val NULLAWAY_SEVERITY = "errorprone.nullaway.severity"
+        const val NULLAWAY_ANNOTATED_PACKAGES = "errorprone.nullaway.annotatedPackages"
+        const val NULLAWAY_ONLY_NULL_MARKED = "errorprone.nullaway.onlyNullMarked"
+        const val NULLAWAY_JSPECIFY_MODE = "errorprone.nullaway.jspecifyMode"
+    }
+
     object Test {
         const val MAX_HEAP_SIZE = "test.maxHeapSize"
         const val MAX_PARALLEL_FORKS = "test.maxParallelForks"
@@ -52,6 +66,11 @@ object PropertyKeys {
         const val SUITES = "test.suites"
         const val SUITE_PREFIX = "test.suite."
         const val CONTAINER_REUSE = "test.containerReuse"
+        const val CONTEXT_BOOTING_CONCURRENCY = "test.contextBootingConcurrency"
+        const val TIMEOUT_JUNIT = "test.timeout.junit"
+        const val TIMEOUT_GRADLE = "test.timeout.gradle"
+        const val SUITE_TIMEOUT_JUNIT = "timeout.junit"
+        const val SUITE_TIMEOUT_GRADLE = "timeout.gradle"
     }
 
     object Checkstyle {
@@ -75,6 +94,15 @@ object PropertyKeys {
         const val REPORT_LEVEL = "spotbugs.reportLevel"
         const val EXCLUDE_FILTER_FILE = "spotbugs.excludeFilterFile"
         const val USE_AUX_CLASSPATH = "spotbugs.useAuxClasspath"
+        const val ADDITIONAL_SOURCE_SETS = "spotbugs.additionalSourceSets"
+    }
+
+    object DependencyAnalysis {
+        const val INCLUDE_SOURCE_SETS = "dependencyAnalysis.includeSourceSets"
+    }
+
+    object QualityCheck {
+        const val ALLOW_GENERIC_DEFAULTS = "check.allowGenericDefaults"
     }
 
     object Format {
@@ -83,6 +111,9 @@ object PropertyKeys {
         const val JAVA_FORMATTER_CONFIG = "formatJava.formatterConfigFile"
         const val JAVA_LICENSE_HEADER_FILE = "formatJava.licenseHeaderFile"
         const val JAVA_LICENSE_HEADER_TEXT = "formatJava.licenseHeaderText"
+        const val KOTLIN_LICENSE_HEADER = "formatKotlin.licenseHeader"
+        const val KOTLIN_LICENSE_HEADER_FILE = "formatKotlin.licenseHeaderFile"
+        const val KOTLIN_LICENSE_HEADER_TEXT = "formatKotlin.licenseHeaderText"
         const val IMPORT_SAME_PACKAGE_DEPTH = "formatJava.importSamePackageDepth"
         const val IMPORT_STANDARD_PACKAGE_REGEX = "formatJava.importStandardPackageRegex"
         const val IMPORT_SPECIAL_IMPORTS_REGEX = "formatJava.importSpecialImportsRegex"
@@ -103,11 +134,15 @@ object PropertyKeys {
         const val SCM_URL = "publish.scmUrl"
         const val SCM_CONNECTION = "publish.scmConnection"
         const val SCM_DEVELOPER_CONNECTION = "publish.scmDeveloperConnection"
+        const val ISSUES_URL = "publish.issuesUrl"
+        const val CENTRAL_STAGING_DIR = "centralStagingDir"
+        const val PUBLISHING_TYPE = "mavenCentralPublishingType"
         const val SIGNING_KEY = "signingKey"
         const val SIGNING_PASSWORD = "signingPassword"
         const val MAVEN_CENTRAL_USERNAME = "mavenCentralUsername"
         const val MAVEN_CENTRAL_PASSWORD = "mavenCentralPassword"
         const val MODULES = "publishModules"
+        const val CENTRAL_BUNDLE_MAX_MEGABYTES = "centralBundleMaxMegabytes"
     }
 
     object DependencyRules {
@@ -127,6 +162,7 @@ object PropertyKeys {
 
     object UltimaNexusJvm {
         const val ARCHETYPE = "ultimaNexusJvm.archetype"
+        const val PERSISTENCE = "ultimaNexusJvm.persistence"
         const val USE_HIBERNATE = "ultimaNexusJvm.useHibernate"
     }
 
@@ -134,9 +170,98 @@ object PropertyKeys {
         const val VAADIN_PRODUCTION_MODE = "ultimaNexusJvm.frontend.vaadinProductionMode"
     }
 
+    object Toolchain {
+        const val AUTO_PROVISION = "ultimaNexusJvm.toolchain.autoProvision"
+    }
+
+    object Multiplatform {
+        const val TARGETS = "ultimaNexusJvm.multiplatform.targets"
+        const val CLIENT_PROJECT = "ultimaNexusJvm.multiplatform.clientProject"
+        const val SERVER_PROJECT = "ultimaNexusJvm.multiplatform.serverProject"
+        const val JVM_TOOLCHAIN = "ultimaNexusJvm.multiplatform.jvmToolchain"
+        const val EXPLICIT_API = "ultimaNexusJvm.multiplatform.explicitApi"
+        const val ANDROID_NAMESPACE = "ultimaNexusJvm.multiplatform.android.namespace"
+        const val ANDROID_COMPILE_SDK = "ultimaNexusJvm.multiplatform.android.compileSdk"
+        const val ANDROID_MIN_SDK = "ultimaNexusJvm.multiplatform.android.minSdk"
+        const val DURABLE_STORE = "ultimaNexusJvm.multiplatform.durableStore"
+        const val CLIENT_STACK = "ultimaNexusJvm.multiplatform.clientStack"
+        const val CLIENT_STACK_SKIP = "ultimaNexusJvm.multiplatform.clientStack.skip"
+    }
+
+    object AndroidApp {
+        const val APPLICATION_ID = "ultimaNexusJvm.android.applicationId"
+        const val NAMESPACE = "ultimaNexusJvm.android.namespace"
+        const val COMPILE_SDK = "ultimaNexusJvm.android.compileSdk"
+        const val MIN_SDK = "ultimaNexusJvm.android.minSdk"
+        const val TARGET_SDK = "ultimaNexusJvm.android.targetSdk"
+        const val VERSION_CODE = "ultimaNexusJvm.android.versionCode"
+        const val VERSION_NAME = "ultimaNexusJvm.android.versionName"
+        const val LABEL = "ultimaNexusJvm.android.label"
+        const val JVM_TOOLCHAIN = "ultimaNexusJvm.android.jvmToolchain"
+        const val TOOLCHAIN_VENDOR = "ultimaNexusJvm.android.jvmVendor"
+        const val BUILD_CONFIG = "ultimaNexusJvm.android.buildConfig"
+        const val APPLICATION_CLASS = "ultimaNexusJvm.android.applicationClass"
+        const val SHELL = "ultimaNexusJvm.android.shell"
+        const val SHELL_AUTH = "ultimaNexusJvm.android.shell.auth"
+        const val REDIRECT_URI = "ultimaNexusJvm.android.redirectUri"
+        const val REDIRECT_ACTIVITY = "ultimaNexusJvm.android.redirectActivity"
+        const val CLEARTEXT_HOSTS = "ultimaNexusJvm.android.cleartextHosts"
+        const val BASE_URL = "ultimaNexusJvm.android.baseUrl"
+        const val ACTIVITY_COMPOSE = "ultimaNexusJvm.android.activityCompose"
+        const val THEME = "ultimaNexusJvm.android.theme"
+        const val WINDOW_BACKGROUND = "ultimaNexusJvm.android.windowBackground"
+        const val LAUNCHER_ICON = "ultimaNexusJvm.android.launcherIcon"
+        const val LAUNCHER_ICON_ROUND = "ultimaNexusJvm.android.launcherIconRound"
+    }
+
+    object DesktopApp {
+        const val MAIN_CLASS = "ultimaNexusJvm.desktop.mainClass"
+        const val PACKAGE_NAME = "ultimaNexusJvm.desktop.packageName"
+        const val PACKAGE_VERSION = "ultimaNexusJvm.desktop.packageVersion"
+        const val DESCRIPTION = "ultimaNexusJvm.desktop.description"
+        const val VENDOR = "ultimaNexusJvm.desktop.vendor"
+        const val COPYRIGHT = "ultimaNexusJvm.desktop.copyright"
+        const val TARGET_FORMATS = "ultimaNexusJvm.desktop.targetFormats"
+        const val MODULES = "ultimaNexusJvm.desktop.modules"
+        const val INCLUDE_ALL_MODULES = "ultimaNexusJvm.desktop.includeAllModules"
+        const val JVM_TOOLCHAIN = "ultimaNexusJvm.desktop.jvmToolchain"
+    }
+
+    object WebApp {
+        const val TITLE = "ultimaNexusJvm.web.title"
+        const val OUTPUT_FILE_NAME = "ultimaNexusJvm.web.outputFileName"
+        const val TARGET = "ultimaNexusJvm.web.target"
+        const val DEV_SERVER_PORT = "ultimaNexusJvm.web.devServerPort"
+        const val DEV_PROXY_CONTEXT = "ultimaNexusJvm.web.devProxyContext"
+        const val DEV_PROXY_TARGET = "ultimaNexusJvm.web.devProxyTarget"
+        const val FONTS = "ultimaNexusJvm.web.fonts"
+        const val ICON = "ultimaNexusJvm.web.icon"
+        const val MANIFEST = "ultimaNexusJvm.web.manifest"
+        const val APPLE_TOUCH_ICON = "ultimaNexusJvm.web.appleTouchIcon"
+        const val THEME_COLOR = "ultimaNexusJvm.web.themeColor"
+        const val OAUTH_CALLBACK = "ultimaNexusJvm.web.oauthCallback"
+        const val OAUTH_CALLBACK_CHANNEL = "ultimaNexusJvm.web.oauthCallbackChannel"
+    }
+
+    object Icons {
+        const val SOURCE = "ultimaNexusJvm.icons.source"
+        const val FOREGROUND_SOURCE = "ultimaNexusJvm.icons.foregroundSource"
+        const val BACKGROUND_SOURCE = "ultimaNexusJvm.icons.backgroundSource"
+        const val SHORT_NAME = "ultimaNexusJvm.icons.shortName"
+        const val MONOCHROME_SOURCE = "ultimaNexusJvm.icons.monochromeSource"
+        const val BACKGROUND_COLOR = "ultimaNexusJvm.icons.backgroundColor"
+        const val NAME = "ultimaNexusJvm.icons.name"
+        const val THEME_COLOR = "ultimaNexusJvm.icons.themeColor"
+    }
+
     object Develocity {
         const val ENABLED = "develocity.enabled"
         const val SERVER_URL = "develocity.serverUrl"
+    }
+
+    object GitHooks {
+        const val PRE_COMMIT_SCRIPT = "gitHooks.preCommitScript"
+        const val PRE_PUSH_SCRIPT = "gitHooks.prePushScript"
     }
 
     object BuildCache {
@@ -150,6 +275,7 @@ object PropertyKeys {
     object Repositories {
         const val INCLUDE_MAVEN_CENTRAL = "repositories.includeMavenCentral"
         const val INCLUDE_MAVEN_LOCAL = "repositories.includeMavenLocal"
+        const val INCLUDE_GOOGLE = "repositories.includeGoogle"
         const val ADDITIONAL_REPOS = "repositories.additional"
         const val REPO_PREFIX = "repositories.repo."
         const val URL_SUFFIX = ".url"
@@ -165,8 +291,9 @@ object PropertyKeys {
     object GraalvmNative {
         const val VERBOSE = "graalvmNative.verbose"
         const val QUICK_BUILD = "graalvmNative.quickBuild"
-        const val FALLBACK = "graalvmNative.fallback"
         const val RICH_OUTPUT = "graalvmNative.richOutput"
         const val METADATA_REPOSITORY = "graalvmNative.metadataRepository"
+        const val MAX_MEMORY = "graalvmNative.maxMemory"
+        const val BUILD_PARALLELISM = "graalvmNative.buildParallelism"
     }
 }

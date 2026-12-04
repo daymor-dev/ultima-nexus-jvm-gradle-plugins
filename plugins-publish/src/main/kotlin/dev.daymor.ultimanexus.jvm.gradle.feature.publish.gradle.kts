@@ -19,6 +19,7 @@ import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.config.UltimaNexusConfig
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.conventionFromProperty
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.RemotePublishSigning
 
 /**
  * Plugin: dev.daymor.ultimanexus.jvm.gradle.feature.publish
@@ -36,7 +37,7 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  *       projectUrl.set("https://github.com/example/project")
  *       inceptionYear.set("2025")
  *       licenseName.set("The Apache License, Version 2.0")
- *       licenseUrl.set("http://www.apache.org/licenses/LICENSE-2.0.txt")
+ *       licenseUrl.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
  *       developerId.set("developer")
  *       developerName.set("Developer Name")
  *       developerEmail.set("developer@example.com")
@@ -46,29 +47,31 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  *       scmUrl.set("https://github.com/example/project")
  *       scmConnection.set("scm:git:git://github.com/example/project.git")
  *       scmDeveloperConnection.set("scm:git:ssh://github.com/example/project.git")
+ *       issuesUrl.set("https://github.com/example/project/issues")
  *   }
  *
  * Gradle properties (gradle.properties):
- *   publish.project-url=https://github.com/example/project
- *   publish.inception-year=2025
- *   publish.license-name=The Apache License, Version 2.0
- *   publish.license-url=http://www.apache.org/licenses/LICENSE-2.0.txt
- *   publish.developer-id=developer
- *   publish.developer-name=Developer Name
- *   publish.developer-email=developer@example.com
- *   publish.developer-url=https://example.com
- *   publish.developer-organization=Organization
- *   publish.developer-organization-url=https://organization.com
- *   publish.scm-url=https://github.com/example/project
- *   publish.scm-connection=scm:git:git://github.com/example/project.git
- *   publish.scm-developer-connection=scm:git:ssh://github.com/example/project.git
+ *   publish.projectUrl=https://github.com/example/project
+ *   publish.inceptionYear=2025
+ *   publish.licenseName=The Apache License, Version 2.0
+ *   publish.licenseUrl=https://www.apache.org/licenses/LICENSE-2.0.txt
+ *   publish.developerId=developer
+ *   publish.developerName=Developer Name
+ *   publish.developerEmail=developer@example.com
+ *   publish.developerUrl=https://example.com
+ *   publish.developerOrganization=Organization
+ *   publish.developerOrganizationUrl=https://organization.com
+ *   publish.scmUrl=https://github.com/example/project
+ *   publish.scmConnection=scm:git:git://github.com/example/project.git
+ *   publish.scmDeveloperConnection=scm:git:ssh://github.com/example/project.git
+ *   publish.issuesUrl=https://github.com/example/project/issues
  *
- * Signing configuration (gradle.properties or environment):
- *   publish.signing.key=<armored-private-key>
- *   publish.signing.password=<key-password>
- *   # Or environment variables:
- *   SIGNINGKEY=<armored-private-key>
- *   SIGNINGPASSWORD=<key-password>
+ * Signing configuration, from the environment or a Gradle property, never a file in the repository:
+ *   ORG_GRADLE_PROJECT_signingKey=<armored-private-key>       (or SIGNINGKEY)
+ *   ORG_GRADLE_PROJECT_signingPassword=<key-password>         (or SIGNINGPASSWORD)
+ *
+ * An upload to a remote repository fails before it uploads when no key is configured; publishToMavenLocal
+ * signs only when a key is present.
  */
 
 plugins {
@@ -94,6 +97,7 @@ interface PublishExtension {
     val scmUrl: Property<String>
     val scmConnection: Property<String>
     val scmDeveloperConnection: Property<String>
+    val issuesUrl: Property<String>
 }
 
 val publishConfig = extensions.create<PublishExtension>("publishConfig")
@@ -111,6 +115,7 @@ publishConfig.developerOrganizationUrl.conventionFromProperty(project, PropertyK
 publishConfig.scmUrl.conventionFromProperty(project, PropertyKeys.Publish.SCM_URL)
 publishConfig.scmConnection.conventionFromProperty(project, PropertyKeys.Publish.SCM_CONNECTION)
 publishConfig.scmDeveloperConnection.conventionFromProperty(project, PropertyKeys.Publish.SCM_DEVELOPER_CONNECTION)
+publishConfig.issuesUrl.conventionFromProperty(project, PropertyKeys.Publish.ISSUES_URL)
 
 publishing {
     publications.register<MavenPublication>("mavenJava") {
@@ -120,49 +125,56 @@ publishing {
         pom {
             name = project.name
             description = provider { project.description }
-            inceptionYear = publishConfig.inceptionYear.getOrElse("")
-            url = publishConfig.projectUrl.getOrElse("")
+            inceptionYear = publishConfig.inceptionYear
+            url = publishConfig.projectUrl
 
             licenses {
                 license {
-                    name = publishConfig.licenseName
-                        .getOrElse("The Apache License, Version 2.0")
-                    this.url = publishConfig.licenseUrl
-                        .getOrElse("http://www.apache.org/licenses/LICENSE-2.0.txt")
-                    distribution = publishConfig.licenseUrl
-                        .getOrElse("http://www.apache.org/licenses/LICENSE-2.0.txt")
+                    name = publishConfig.licenseName.orElse("The Apache License, Version 2.0")
+                    this.url = publishConfig.licenseUrl.orElse("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                    distribution = "repo"
                 }
             }
             developers {
                 developer {
-                    id = publishConfig.developerId.getOrElse("")
-                    name = publishConfig.developerName.getOrElse("")
-                    email = publishConfig.developerEmail.getOrElse("")
-                    this.url = publishConfig.developerUrl.getOrElse("")
-                    organization = publishConfig.developerOrganization.getOrElse("")
-                    organizationUrl = publishConfig.developerOrganizationUrl.getOrElse("")
+                    id = publishConfig.developerId
+                    name = publishConfig.developerName
+                    email = publishConfig.developerEmail
+                    this.url = publishConfig.developerUrl
+                    organization = publishConfig.developerOrganization
+                    organizationUrl = publishConfig.developerOrganizationUrl
                 }
             }
             scm {
-                this.url = publishConfig.scmUrl.getOrElse("")
-                connection = publishConfig.scmConnection.getOrElse("")
-                developerConnection = publishConfig.scmDeveloperConnection.getOrElse("")
+                this.url = publishConfig.scmUrl
+                connection = publishConfig.scmConnection
+                developerConnection = publishConfig.scmDeveloperConnection
+            }
+            issueManagement {
+                system = "GitHub Issues"
+                this.url = publishConfig.issuesUrl
             }
         }
     }
 }
 
 signing {
-    useInMemoryPgpKeys(
-        project.findPropertyOrNull(PropertyKeys.Publish.SIGNING_KEY)
-            ?: System.getenv("SIGNINGKEY")
-            ?: "",
-        project.findPropertyOrNull(PropertyKeys.Publish.SIGNING_PASSWORD)
-            ?: System.getenv("SIGNINGPASSWORD")
-            ?: "",
-    )
+    val signingKey = project.findPropertyOrNull(PropertyKeys.Publish.SIGNING_KEY) ?: System.getenv("SIGNINGKEY") ?: ""
+    if (signingKey.isNotBlank()) {
+        useInMemoryPgpKeys(
+            signingKey,
+            project.findPropertyOrNull(PropertyKeys.Publish.SIGNING_PASSWORD)
+                ?: System.getenv("SIGNINGPASSWORD")
+                ?: "",
+        )
+    }
+    setRequired(false)
     sign(publishing.publications)
 }
+RemotePublishSigning.requireKeyForUploads(
+    project,
+    providers.gradleProperty(PropertyKeys.Publish.SIGNING_KEY).orElse(providers.environmentVariable("SIGNINGKEY"))
+)
 
 listOf(
         PublishToMavenRepository::class,

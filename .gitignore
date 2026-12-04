@@ -46,3 +46,5 @@ logs/
 local.properties
 gradle.properties.local
 *.local
+
+.claude/

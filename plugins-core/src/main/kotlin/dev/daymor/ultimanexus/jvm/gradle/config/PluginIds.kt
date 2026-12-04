@@ -51,12 +51,16 @@ object PluginIds {
         const val PLATFORM = "$PREFIX.bundle.platform"
         const val ULTIMA_NEXUS_JVM_SETTINGS = "$PREFIX.bundle.ultima-nexus-jvm-settings"
         const val ULTIMA_NEXUS_JVM_APPLICATION = "$PREFIX.bundle.ultima-nexus-jvm-application"
+        const val ULTIMA_NEXUS_JVM_APPLICATION_WITH_JOOQ = "$PREFIX.bundle.ultima-nexus-jvm-application-with-jooq"
+        const val ULTIMA_NEXUS_FRONTEND_VAADIN = "$PREFIX.bundle.ultima-nexus-frontend-vaadin"
+        const val ULTIMA_NEXUS_FRONTEND_HTMX = "$PREFIX.bundle.ultima-nexus-frontend-htmx"
         const val ULTIMA_NEXUS_JVM_LIBRARY = "$PREFIX.bundle.ultima-nexus-jvm-library"
         const val ULTIMA_NEXUS_JVM_COMPLETE = "$PREFIX.bundle.ultima-nexus-jvm-complete"
     }
 
     object Feature {
         const val COMPILE_JAVA = "$PREFIX.feature.compile-java"
+        const val ERROR_PRONE = "$PREFIX.feature.error-prone"
         const val JAVA_APPLICATION = "$PREFIX.feature.java-application"
         const val JAVA_LIBRARY = "$PREFIX.feature.java-library"
         const val JAVADOC = "$PREFIX.feature.javadoc"
@@ -70,6 +74,11 @@ object PluginIds {
         const val ANTORA_UI = "$PREFIX.feature.antora-ui"
         const val SCHEMA_DOCS = "$PREFIX.feature.schema-docs"
         const val DSLJSON_CODEGEN = "$PREFIX.feature.dsljson-codegen"
+        const val JOOQ_CODEGEN = "$PREFIX.feature.jooq-codegen"
+        const val PROTOBUF_CODEGEN = "$PREFIX.feature.protobuf-codegen"
+        const val MIGRATION_LOCK = "$PREFIX.feature.migration-lock"
+        const val SPRING_BOOT_CONFIGURATION_PROCESSOR = "$PREFIX.feature.spring-boot-configuration-processor"
+        const val SPRING_BOOT_AOT_CACHE = "$PREFIX.feature.spring-boot-aot-cache"
         const val PROJECT_STRUCTURE = "$PREFIX.feature.project-structure"
         const val GIT_HOOKS = "$PREFIX.feature.git-hooks"
         const val BUILD_CACHE = "$PREFIX.feature.build-cache"
@@ -79,6 +88,7 @@ object PluginIds {
         const val COMPOSITE_BUILD = "$PREFIX.feature.composite-build"
         const val GRAALVM_NATIVE = "$PREFIX.feature.graalvm-native"
         const val SPRING_BOOT_AOT = "$PREFIX.feature.spring-boot-aot"
+        const val SPRING_BOOT_NATIVE_IMAGE = "$PREFIX.feature.spring-boot-native-image"
         const val GRADLE_PLUGIN_PUBLISH = "$PREFIX.feature.gradle-plugin-publish"
     }
 
@@ -89,6 +99,7 @@ object PluginIds {
         const val SPOTLESS_BASE = "$PREFIX.check.spotless-base"
         const val FORMAT_JAVA = "$PREFIX.check.format-java"
         const val FORMAT_GRADLE = "$PREFIX.check.format-gradle"
+        const val FORMAT_KOTLIN = "$PREFIX.check.format-kotlin"
         const val FORMAT_GRADLE_ROOT = "$PREFIX.check.format-gradle.root"
         const val DEPENDENCIES = "$PREFIX.check.dependencies"
         const val DEPENDENCIES_ROOT = "$PREFIX.check.dependencies.root"

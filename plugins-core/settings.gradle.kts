@@ -17,7 +17,7 @@
 val sharedPropsFile = file("../gradle/shared.properties")
 val sharedProps = java.util.Properties()
 if (sharedPropsFile.exists()) {
-    sharedPropsFile.inputStream().use { sharedProps.load(it) }
+    sharedPropsFile.reader(Charsets.UTF_8).use { sharedProps.load(it) }
 
     sharedProps.forEach { key, value ->
         if (key.toString().startsWith("org.gradle.")) {
@@ -28,7 +28,11 @@ if (sharedPropsFile.exists()) {
 
 gradle.beforeProject {
     sharedProps.forEach { key, value ->
-        if (!key.toString().startsWith("org.gradle.") && !project.hasProperty(key.toString())) {
+        if (key.toString() == "version") {
+            if (project.version == Project.DEFAULT_VERSION) {
+                project.version = value.toString()
+            }
+        } else if (!key.toString().startsWith("org.gradle.") && !project.hasProperty(key.toString())) {
             project.extensions.extraProperties[key.toString()] = value.toString()
         }
     }
@@ -44,6 +48,13 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
         gradlePluginPortal()
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
     }
     versionCatalogs {
         create("libs") {

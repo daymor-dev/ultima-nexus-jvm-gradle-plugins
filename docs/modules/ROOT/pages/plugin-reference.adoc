@@ -2,7 +2,7 @@
 :toc: left
 :toclevels: 3
 
-Complete catalog of all 78 Ultima Nexus JVM Gradle plugin IDs, organized by category.
+Complete catalog of all 90 Ultima Nexus JVM Gradle plugin IDs, organized by category.
 
 All plugin IDs share the prefix `dev.daymor.ultimanexus.jvm.gradle.`.
 Settings plugins are applied in `settings.gradle.kts`; all others are applied in `build.gradle.kts`.
@@ -116,6 +116,10 @@ Code quality, static analysis, formatting, and dependency analysis.
 |Root project Gradle script formatting for plugin source files
 |xref:check-plugins.adoc[Check]
 
+|`...check.format-kotlin`
+|Kotlin source formatting (ktfmt, license headers) for hand-written Kotlin and multiplatform modules
+|xref:check-plugins.adoc[Check]
+
 |`...check.dependencies`
 |Dependency analysis and classpath collision detection
 |xref:check-plugins.adoc[Check]
@@ -127,6 +131,10 @@ Code quality, static analysis, formatting, and dependency analysis.
 |`...check.dependency-versions`
 |Validates dependency version consistency against platform constraints
 |xref:check-plugins.adoc[Check]
+
+|`...check.quality-export`
+|Exports the Checkstyle, PMD, SpotBugs and javac setup to JSON (`exportQualityTools`)
+|xref:export-quality-tools.adoc[Export]
 |===
 
 == Test Plugins
@@ -195,6 +203,10 @@ Java compilation, application/library mode, Javadoc, and nullability annotations
 |Java compilation with toolchain support (default: Java 25)
 |xref:java-plugins.adoc[Java]
 
+|`...feature.error-prone`
+|Opt-in Error Prone with NullAway on the Java compile tasks (`errorprone.enabled=true`, off by default)
+|xref:error-prone.adoc[Error Prone]
+
 |`...feature.java-application`
 |Java application mode (Gradle `application` plugin)
 |xref:java-plugins.adoc[Java]
@@ -253,6 +265,10 @@ Spring Boot application/library mode, AOT, and test dependencies.
 |Spring Boot library mode (dependency management, standard JAR)
 |xref:spring-boot-plugins.adoc[Spring Boot]
 
+|`...feature.spring-boot-configuration-processor`
+|Generates Spring Boot configuration metadata for `@ConfigurationProperties`
+|xref:spring-boot-plugins.adoc[Spring Boot]
+
 |`...feature.spring-boot-aot`
 |Spring Boot AOT compilation with quality check exclusions
 |xref:native-plugins.adoc[Native]
@@ -289,6 +305,10 @@ GraalVM Native Image compilation and testing.
 
 |`...feature.graalvm-native`
 |GraalVM Native Image compilation and test execution
+|xref:native-plugins.adoc[Native]
+
+|`...feature.spring-boot-native-image`
+|Packages a Spring Boot app as a native-image container via buildpacks — no local GraalVM needed
 |xref:native-plugins.adoc[Native]
 |===
 
@@ -344,6 +364,23 @@ Offline jOOQ code generation and build-time Flyway/Liquibase migration wiring.
 |`...feature.liquibase`
 |Wires Liquibase's build-time tasks to a configurable changelog file
 |xref:persistence-plugins.adoc[Persistence]
+
+|`...feature.migration-lock`
+|Keeps generated migration versions append-only through a committed `migrations.lock`
+|xref:persistence-plugins.adoc[Persistence]
+|===
+
+== Transport Plugins
+
+Build-time protobuf and gRPC code generation.
+
+[cols="3,4,1"]
+|===
+|Plugin ID |Description |Page
+
+|`...feature.protobuf-codegen`
+|Compiles `.proto` files into message and gRPC stub classes, optionally extracting the contract from an annotation processor first
+|xref:transport-plugins.adoc[Transport]
 |===
 
 == Integration Plugins
@@ -617,6 +654,7 @@ dev.daymor.ultimanexus.jvm.gradle.feature.antora-ui
 dev.daymor.ultimanexus.jvm.gradle.feature.build-cache
 dev.daymor.ultimanexus.jvm.gradle.feature.compile-java
 dev.daymor.ultimanexus.jvm.gradle.feature.composite-build
+dev.daymor.ultimanexus.jvm.gradle.feature.error-prone
 dev.daymor.ultimanexus.jvm.gradle.feature.flyway
 dev.daymor.ultimanexus.jvm.gradle.feature.git-hooks
 dev.daymor.ultimanexus.jvm.gradle.feature.graalvm-native
@@ -629,13 +667,16 @@ dev.daymor.ultimanexus.jvm.gradle.feature.jooq-codegen
 dev.daymor.ultimanexus.jvm.gradle.feature.liquibase
 dev.daymor.ultimanexus.jvm.gradle.feature.mapstruct
 dev.daymor.ultimanexus.jvm.gradle.feature.mapstruct-spring
+dev.daymor.ultimanexus.jvm.gradle.feature.migration-lock
 dev.daymor.ultimanexus.jvm.gradle.feature.project-structure
+dev.daymor.ultimanexus.jvm.gradle.feature.protobuf-codegen
 dev.daymor.ultimanexus.jvm.gradle.feature.publish
 dev.daymor.ultimanexus.jvm.gradle.feature.publish-java
 dev.daymor.ultimanexus.jvm.gradle.feature.publish-maven-central
 dev.daymor.ultimanexus.jvm.gradle.feature.publish-maven-central-aggregation
 dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-aot
 dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-application
+dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-configuration-processor
 dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-library
 dev.daymor.ultimanexus.jvm.gradle.feature.spring-htmx-frontend
 dev.daymor.ultimanexus.jvm.gradle.feature.spring-vaadin-frontend

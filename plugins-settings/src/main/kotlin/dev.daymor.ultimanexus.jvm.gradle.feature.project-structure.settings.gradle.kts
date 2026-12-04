@@ -17,6 +17,8 @@
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.settings.ProjectLifecycleActions
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectLayout
 import dev.daymor.ultimanexus.jvm.gradle.util.ProjectUtils.includeDir
 
 /**
@@ -74,6 +76,19 @@ val depth = settings.providers.gradleProperty(PropertyKeys.Build.PROJECT_STRUCTU
     .toInt()
 
 includeDir(depth)
+
+gradle.settingsEvaluated {
+    val layoutOfProjects = LinkedHashMap<String, String>()
+    val rootPath = rootDir.toPath()
+    fun collect(descriptor: ProjectDescriptor) {
+        descriptor.children.forEach { child ->
+            layoutOfProjects[child.path] = rootPath.relativize(child.projectDir.toPath()).toString()
+            collect(child)
+        }
+    }
+    collect(rootProject)
+    gradle.lifecycle.beforeProject(ProjectLifecycleActions.PublishLayout(ProjectLayout.encode(layoutOfProjects)))
+}
 
 if (rootProject.name == rootDir.name) {
     val propertyName = settings.providers.gradleProperty(PropertyKeys.Identity.ROOT_PROJECT_NAME)

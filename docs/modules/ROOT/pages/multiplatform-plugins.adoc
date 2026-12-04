@@ -1,0 +1,624 @@
+= Multiplatform Plugins
+:description: Kotlin Multiplatform convention plugins — one target set for a whole build.
+
+Kotlin Multiplatform convention plugins for multiplatform libraries.
+
+IMPORTANT: This module depends on a pre-release Compose Multiplatform (1.13.0-beta02 at the time of writing; 1.13.0-rc01 was published on 2026-11-18, the latest stable is 1.12.2 and there is no stable 1.13.x yet: https://github.com/JetBrains/compose-multiplatform/releases, checked 2026-11-26). The framework's generated screens need Compose Multiplatform 1.13 with Material 3 1.5, so the module cannot move back to 1.12.x, and it moves to the stable 1.13.0 when JetBrains releases it. Kotlin 2.4.20 and the Android Gradle plugin 9.3.2 are stable releases.
+
+Declaring targets per module means every module repeats the same block, and they drift: one gains a platform, another silently does not, and the mismatch only surfaces when a consumer cannot resolve a dependency.
+These plugins declare the set once.
+
+== Plugins
+
+[cols="1,3"]
+|===
+|Plugin ID |Description
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-multiplatform`
+|Kotlin Multiplatform with a configurable target set, JVM toolchain and explicit API mode
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.android-application`
+|Turns a module into an installable Android application: generates the manifest and launcher declaration, and pins a non-GraalVM toolchain
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.compose-desktop`
+|Turns a module into an installable desktop application, resolving the installer formats to what the host machine can build
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-wasm-web`
+|Makes a WebAssembly target servable: generates the page that loads the bundle and a task that assembles the output
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.publish-multiplatform`
+|Maven publishing for a multiplatform library: POM metadata and signing on every per-target publication
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.multiplatform-classpath` (settings plugin)
+|Loads the Kotlin, Compose and Android Gradle plugins once for every project of the build, so no root `plugins` block and no `buildscript` workaround is needed
+
+|`dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-multiplatform`
+|Bundle: the above plus the Ultima Nexus JVM multiplatform client, frontend, store and shell runtimes and the per-target HTTP client stack
+|===
+
+== Kotlin Multiplatform
+
+Wires only the Kotlin tool and adds no dependencies of its own, so it works on any multiplatform library.
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.kotlin.multiplatform)
+}
+
+kotlin {
+    sourceSets {
+        commonMain {
+            dependencies {
+                api(libs.kotlinx.coroutines.core)
+            }
+        }
+    }
+}
+----
+
+=== Configuration
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.multiplatform.targets`
+|`jvm,android,iosArm64,iosSimulatorArm64,linuxX64,wasmJs`
+|The targets to declare, comma-separated. Supported: `jvm`, `android`, `linuxX64`, `linuxArm64`, `macosX64`, `macosArm64`, `iosX64`, `iosArm64`, `iosSimulatorArm64`, `wasmJs`. Building `android` needs the Android SDK, and the `ios*` and `macos*` targets need Xcode; a machine without one narrows the list.
+
+|`ultimaNexusJvm.multiplatform.android.namespace`
+|The project's group and name
+|The package the Android target's manifest and resources belong to. Only read when the list names `android`.
+
+|`ultimaNexusJvm.multiplatform.android.compileSdk`
+|`37`
+|The Android API level the shared code compiles against: `37`, or `37.1` for a minor release. A library can require the minor release (Compose Multiplatform 1.13 does, "requires ... to compile against version 37.1 or later"); the platform `android-37.1` must be installed. Anything else fails the build and names this property.
+
+|`ultimaNexusJvm.multiplatform.android.minSdk`
+|`24`
+|The oldest Android API level the shared code runs on.
+
+|`ultimaNexusJvm.multiplatform.jvmToolchain`
+|`25`
+|The JDK the JVM target compiles against.
+
+|`ultimaNexusJvm.multiplatform.explicitApi`
+|`true`
+|Whether public declarations must state their visibility and return types. Set to `false` for an application module that publishes nothing.
+|===
+
+The default list covers the platforms a shared module is normally written for.
+A module that ships somewhere narrower — or a build machine without the Android SDK or Xcode — names its own list instead.
+
+A target name the plugin does not recognise fails the build with a message naming it and listing what is supported.
+Skipping it instead would publish an artefact missing a platform its consumers asked for, and nothing would say so.
+
+=== One Line in `settings.gradle.kts`
+
+Apply the settings plugin and the whole arrangement described under the next heading is done for you:
+
+[source,kotlin]
+.settings.gradle.kts
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.multiplatform-classpath") version "latest.release"
+}
+----
+
+The settings build must be able to resolve it: the plugin carries the Android Gradle plugin, which is published only to Google's repository, so `pluginManagement { repositories { ...; google() } }` is required next to `gradlePluginPortal()` and `mavenCentral()` (and `mavenLocal()` for a locally published version).
+Without `google()` the settings fail to resolve with a message naming the Android plugin, not this one.
+
+Every module then names the plugins it needs **without a version** and the root build script carries nothing:
+
+[source,kotlin]
+.client/build.gradle.kts
+----
+plugins {
+    id("org.jetbrains.kotlin.multiplatform")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jetbrains.compose")
+}
+----
+
+Applying a plugin in `settings.gradle.kts` puts its classpath on the settings classpath, which is the parent of every project's scope.
+This module's classpath carries the Kotlin Multiplatform, Compose compiler and Serialization plugins, the Compose Multiplatform plugin and the Android Gradle plugin, so every project resolves one copy of each from one loader.
+The Android plugin and `javax.activation` sit in that same loader, which is what removes the `NoClassDefFoundError: javax/activation/DataSource` of a root-scope Android plugin.
+The activation framework is a runtime dependency of this module for exactly that reason, so the root `buildscript` line is gone too.
+
+The plugin versions are the ones this module is built with (Kotlin 2.4.20, Compose Multiplatform 1.13.0-beta02, Android Gradle plugin 9.3.2 at the time of writing; see `gradle/libs.versions.toml` in this repository).
+A build that needs other versions does not apply this plugin and declares the plugins at the root as described next.
+Do not pin a version on a plugin id that is already on the settings classpath: Gradle refuses it as "already on the classpath with an unknown version".
+
+NOTE: It is separate from `bundle.ultima-nexus-jvm-complete` on purpose.
+A backend-only build must not get the Kotlin plugin on its settings classpath, where the dependency-analysis plugin looks for it in a scope of its own.
+
+The consumer proof (published artefact, no TestKit classpath injection) is `MultiplatformConsumerProofTest`; it also runs the build WITHOUT the plugin and asserts that two modules then load two copies, so it fails loudly if Gradle ever shares the scope by itself.
+
+=== Declaring Them at the Root Instead
+
+A module that builds a Kotlin/Native target while declaring the Kotlin plugin in its own
+`plugins` block is warned, because the arrangement stops working as soon as a second
+module does the same.
+
+Kotlin registers its Native toolchain as a shared Gradle build service, and a build
+service is keyed by the classloader its class came from — which is decided by the set of
+plugins a project declares itself. Two sibling modules that each declare the Kotlin
+plugin therefore load two classes with the same name from two scopes, the shared service
+cannot be assigned across them, and because that assignment happens while the task is
+being created the build fails with:
+
+----
+Could not create task ':client:compileKotlinIosArm64'.
+  Cannot set the value of task ... property 'kotlinNativeBundleBuildService' ...
+----
+
+That message names an internal service type and neither build file at fault. The fix has
+three interlocking parts:
+
+. Declare the Kotlin plugins **once in the root build script** with `apply false`, and
+  leave the version off in each module. Naming a plugin at the root loads it into one
+  classloader every subproject shares, without applying it anywhere.
+. Declare the **Android Gradle plugin at the root the same way** when any module builds
+  an Android target. With only the Kotlin plugins moved, Kotlin's `KotlinAndroidTarget`
+  lands in the root scope and the Android plugin does not, and applying it then fails
+  with a decoration error about `BaseVariant`. The two must share one scope, not merely
+  each have one.
+. Add `javax.activation:javax.activation-api` to the root `buildscript` classpath. The
+  Android plugin parses the SDK's package XML through JAXB, whose runtime needs
+  `javax.activation` — removed from the JDK in 11. In a subproject's scope the plugin
+  brings its own copy; in the root script's scope it does not.
+
+[source,kotlin]
+.build.gradle.kts (root)
+----
+plugins {
+    id("org.jetbrains.kotlin.multiplatform") version "2.4.0" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0" apply false
+    id("com.android.application") version "9.1.0" apply false
+}
+
+buildscript {
+    dependencies {
+        classpath("javax.activation:javax.activation-api:1.2.0")
+    }
+}
+----
+
+NOTE: The check warns rather than failing. The arrangement is legal, and only bites once
+a second module repeats it — which this module cannot observe without the cross-project
+read Gradle's Isolated Projects forbids. A module shipping only `jvm`, `android` and
+`wasmJs` is never warned, because no Native target means no toolchain build service.
+
+== Overriding Per Module
+
+Set the property in the module's own `gradle.properties`:
+
+[source,properties]
+----
+ultimaNexusJvm.multiplatform.targets = jvm,wasmJs
+----
+
+IMPORTANT: It must go in `gradle.properties`, not `build.gradle.kts`.
+The plugin reads the property while the `plugins` block is being applied, which is before anything the build script itself assigns — a value set with `extra` arrives too late and is silently ignored, leaving the default targets in place.
+
+== Publish Multiplatform
+
+Maven publishing for a multiplatform library: POM metadata on every publication and GPG signing, matching what `feature.publish` does for a plain JVM library.
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.kotlin.multiplatform)
+    alias(libs.plugins.ultimanexus.jvm.feature.publish.multiplatform)
+}
+----
+
+It exists as a separate plugin because the two cannot share one implementation.
+`feature.publish` applies the `java` plugin and registers a single publication from `components["java"]`; a multiplatform project has no such component — the Kotlin plugin creates one publication per target plus a root one automatically — so this plugin configures the publications the Kotlin plugin already made rather than registering its own.
+
+Signing is attached per publication as each one is created, and is only required when publishing to a remote repository, so `publishToMavenLocal` works on a machine with no signing key.
+It reads the same `publish.*` Gradle properties as `feature.publish`, so a build configures both the same way.
+
+== Multiplatform Bundle
+
+For Ultima Nexus JVM projects with a multiplatform module the annotation processor generates into.
+It applies the feature plugin and xref:check-plugins.adoc#_kotlin_formatting_spotless[Kotlin formatting], then adds `kmp-client`, `kmp-frontend` and `kmp-store` to `commonMain`.
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.bundle.multiplatform)
+}
+----
+
+All three runtimes are added together because the generated files reference each other: the screens call the client, and an offline repository sits between them.
+`kmp-shell`, the application shell runtime (composition root helpers, session gate, redirect check), is added with them: the scaffolded entry points import it, and a module that never turns the shell on resolves it without using it.
+
+=== The Client Stack
+
+`kmp-client` brings the Ktor core and no engine, so every application otherwise repeats the same per-target dependencies and about a dozen catalog entries to feed them.
+The bundle declares them per source set, never in `commonMain` where an engine would fail every other target:
+
+[cols="1,2"]
+|===
+|Source set |Libraries
+
+|`commonMain` |`ktor-client-content-negotiation`, `ktor-serialization-kotlinx-json`
+|`jvmMain`, `androidMain` |`ktor-client-okhttp` (the desktop JVM shares Android's engine, as the shell's desktop entry point is written against it)
+|`appleMain` |`ktor-client-darwin`
+|`wasmJsMain` |`ktor-client-js`, `kotlinx-browser`
+|===
+
+Each version comes from the consumer's catalog when it has an entry with the alias in the left column of the table above (`ktor-client-okhttp`, `kotlinx-browser`, ...) and from a pinned fallback otherwise (Ktor 3.6.0, the version `kmp-client` is built with).
+`ultimaNexusJvm.multiplatform.clientStack = false` switches the whole stack off for a module that brings its own engine.
+An application that keeps its own engine on one platform opts that source set out instead: `ultimaNexusJvm.multiplatform.clientStack.skip = jvmMain` (comma-separated source sets from the table; a name that is not in it fails the build, so a typo cannot silently keep an engine).
+This matters for a desktop JVM app that talks through CIO while the shared module's `jvmMain` would otherwise export OkHttp too: Ktor picks one of two engines on the class path by order.
+The opt-out is a property rather than detecting the consumer's own engine because detection would have to read dependencies after evaluation, which is order-dependent and what Gradle discourages.
+Compose, Material 3 and AndroidX artefacts are not repeated: `kmp-frontend` and `kmp-shell` expose them as `api`, and the Android application plugin adds `activity-compose`.
+
+A version catalog artefact was considered instead and rejected: it would still leave each consumer to import it and write every dependency line, while the convention removes both.
+
+The regenerated client and screens are never written into the multiplatform module's `src` tree. The application names the multiplatform module in its `gradle.properties`, and the multiplatform module names the application in its own:
+
+[source,properties]
+----
+# the application project
+ultimaNexusJvm.multiplatform.clientProject = :notes-client
+----
+
+[source,properties]
+----
+# the multiplatform module
+ultimaNexusJvm.multiplatform.serverProject = :notes-server
+----
+
+The application's annotation processor then writes every regenerated file under the application's build directory (`build/generated/ultimanexus/kmp/commonMain/kotlin`), and that directory travels as a Gradle variant: the application exposes it on a consumable configuration marked with the `ultimanexus-kmp-sources` usage, and the multiplatform module resolves a project dependency on the application with that usage and adds the result to `commonMain`. The resolved files carry the compilation that writes them, so building the multiplatform module compiles the application first, with no hand-wired task dependency. None of it is committed.
+
+The files a user is meant to own — the theme and each entity's screens, which start as a delegation to the generated defaults — are the exception: they are scaffolded once into the multiplatform module's `src/commonMain/kotlin` and never regenerated, so an edit survives every build.
+
+Because no generated file lives in `src`, the formatter covers exactly the code the module's authors write: `spotlessApply` formats it and `spotlessCheck` gates it, and a regenerated client never shows up as a formatting diff. A consumer that keeps its own license header convention sets `formatKotlin.licenseHeader = false`.
+
+Both modules are named rather than discovered, so a build holding several applications and one multiplatform module compiles and scaffolds only the client of the application that names it. Without `clientProject` no multiplatform source is generated at all.
+
+=== Durable Offline Storage
+
+`kmp-store` gives a generated offline repository an in-memory store, which is lost when the app is killed.
+Set `ultimaNexusJvm.multiplatform.durableStore = true` to also resolve `kmp-store-sqldelight`, whose `platformOfflineStores(appName)` opens the durable store of the running platform:
+
+[source,properties]
+----
+ultimaNexusJvm.multiplatform.durableStore = true
+----
+
+[source,kotlin]
+----
+// Each platform's entry point makes the factory; shared code takes it as a parameter.
+val stores = platformOfflineStores("my-app")                                // desktop, iOS, browser
+val stores = platformOfflineStores("my-app", StoreHost.android(context))    // Android
+
+val data = OfflineData.open(transport, stores)   // the generated bundle of every offline repository
+----
+
+SQLite holds the data on Android, iOS and the desktop JVM, IndexedDB in the browser.
+It is opt-in rather than default because it brings SQLDelight's driver for every target, which a client that only ever reads online has no use for.
+
+The dependency lands on the `jvmMain`, `androidMain`, `appleMain`, `linuxMain` and `wasmJsMain` source sets rather than on `commonMain`: they are the targets `kmp-store-sqldelight` is published for, and a `commonMain` dependency would fail a build that declares any other target with `Unresolved platforms`.
+Shared code therefore takes an `OfflineStoreFactory` (from `kmp-store`) as a parameter, and each platform's entry point makes it with `platformOfflineStores`.
+
+== Android Application
+
+A shared multiplatform module builds an `.aar`, which is a library: no manifest, no launcher, no `applicationId`.
+This plugin supplies the application half, so a module that depends on the shared one produces an installable APK.
+It applies `com.android.application` (AGP 9 provides the Kotlin support itself), configures the identity and API levels from properties, pins a non-GraalVM toolchain, and generates the manifest so an application that accepts the defaults writes no XML.
+
+[source,kotlin]
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.android-application")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+dependencies {
+    implementation(projects.sharedClient)
+}
+----
+
+A module that ships its own `src/main/AndroidManifest.xml` keeps it: the generated manifest is only contributed when none is present.
+Everything below that is not part of the manifest text (placeholders, `BuildConfig`, the network security resource, icons) still applies to a hand-written manifest, which references it.
+
+=== Configuration
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.android.applicationId` |project group |The installed application's identity.
+|`ultimaNexusJvm.android.namespace` |the application id |The package of the generated `R` and `BuildConfig`, and the base the manifest's relative class names (`.MainActivity`) resolve against.
+|`ultimaNexusJvm.android.compileSdk`, `minSdk`, `targetSdk` |`37`, `24`, `37` |API levels. `compileSdk` also reads a minor release, `37.1`, which libraries such as Compose Multiplatform 1.13 require.
+|`ultimaNexusJvm.android.versionCode`, `versionName` |`1`, `0.1.0` |Release identity.
+|`ultimaNexusJvm.android.label` |project name |The name under the launcher icon.
+|`ultimaNexusJvm.android.applicationClass` |none |The `Application` class to register (`.MyApplication` or fully qualified). Wins over the shell below.
+|`ultimaNexusJvm.android.shell` |none |The framework application shell's name (`Tickets`, the value of the processor option `ultimanexus.kmp.shell`). Names the classes the shell scaffolds, so the manifest registers them without looking at the source tree.
+|`ultimaNexusJvm.android.shell.auth` |`false` |Mirrors `ultimanexus.kmp.shell.auth`. The shell scaffolds `<Name>Application` only for a gated app, so only then is `.<Name>Application` registered.
+|`ultimaNexusJvm.android.redirectUri` |none |The provider sign-in redirect registered for the app: `com.example.tickets:/oauth2redirect` (private-use, reverse-domain scheme) or `https://app.example.com/oauth2redirect` (claimed link, `autoVerify`). Adds the redirect activity with exactly one `VIEW` filter for that scheme, host and path, and the manifest placeholders `ultimaNexusRedirectScheme`, `ultimaNexusRedirectHost`, `ultimaNexusRedirectPath`.
+|`ultimaNexusJvm.android.redirectActivity` |`.AuthRedirectActivity` |The class that receives the redirect (the one the shell scaffolds).
+|`ultimaNexusJvm.android.cleartextHosts` |none |Comma-separated hosts that may be reached over plain HTTP. Generates `res/xml/network_security_config.xml` permitting cleartext to those hosts alone (no wildcard, no sub-domains) and points the manifest at it. Without it the platform default stands: cleartext refused.
+|`ultimaNexusJvm.android.baseUrl` |none |The backend address compiled in as `BuildConfig.BASE_URL` (turns `BuildConfig` on). Overridable per build with `-PultimaNexusJvm.android.baseUrl=...`.
+|`ultimaNexusJvm.android.buildConfig` |`false` |Generate `BuildConfig` without a base URL.
+|`ultimaNexusJvm.android.activityCompose` |`true` |Add `androidx.activity:activity-compose`, which the shell's `MainActivity` and nearly every Compose app call. The version is the catalog's `androidx-activity-compose` when present, else 1.13.0.
+|`ultimaNexusJvm.android.theme` |`DeviceDefault.NoActionBar` |The window theme: a framework style, dot-separated letters and digits, with or without the `Theme.` prefix (`Material.Light.NoActionBar`). Framework styles only, because AppCompat and Material-components styles come from libraries a Compose app may not depend on; for those write the manifest.
+|`ultimaNexusJvm.android.windowBackground` |none |`#RRGGBB`. Generates `Theme.UltimaNexus` (the theme above plus `android:windowBackground`) so the cold-start window matches a dark or branded app instead of flashing white. A hand-written manifest references it as `@style/Theme.UltimaNexus`.
+|`ultimaNexusJvm.android.launcherIcon`, `launcherIconRound` |none, or `@mipmap/ic_launcher` and `@mipmap/ic_launcher_round` when icons are generated |`android:icon` and `android:roundIcon`. A hand-made set under `src/main/res` is referenced by naming it here.
+|`ultimaNexusJvm.android.jvmToolchain`, `jvmVendor` |`25`, `ADOPTIUM` |Android's jlink step fails on GraalVM, so the toolchain is pinned by vendor as well as version.
+|===
+
+=== Validation and safe defaults
+
+Every value above is validated while the project is configured, so a mistake fails the build with the property named instead of a device failing at run time:
+
+* *Cleartext is off.* No exception is generated unless hosts are named. A host must be a plain DNS name or IPv4 address: no scheme, port, path or wildcard, never `0.0.0.0`, at most 16 entries. A development backend reached over `adb reverse` is `localhost`; the emulator reaches the host machine at `10.0.2.2`. From API 37 (the default `targetSdk`) Android already permits cleartext to loopback addresses, so `localhost` is redundant there but harmless.
+* *A plain `http` base URL must name a permitted host.* `ultimaNexusJvm.android.baseUrl` accepts `http` and `https` only, no credentials (a URL in a build file ends up in the APK and in version control), no whitespace or quotes, and an `http` address only to a host listed in `cleartextHosts`, because Android would refuse the connection at run time with an error that names a socket.
+* *The redirect is checked like the shell checks it.* Private-use schemes must be reverse-domain (RFC 8252 section 7); the path is plain; no query, fragment or user information. The redirect activity is exported (the browser must start it), so the activity itself compares the incoming address with the registered one before trusting it. The shell's `AuthRedirectActivity` does, through `RedirectUri.matches`.
+* *Class names and the shell name* must be Kotlin type names before they are written into XML.
+* Backups stay off in the generated manifest, because the default would copy the token store to a cloud backup the application does not control.
+
+=== Example
+
+[source,properties]
+----
+# app/gradle.properties
+ultimaNexusJvm.android.applicationId = com.example.tickets
+ultimaNexusJvm.android.shell = Tickets
+ultimaNexusJvm.android.shell.auth = true
+ultimaNexusJvm.android.redirectUri = com.example.tickets:/oauth2redirect
+ultimaNexusJvm.android.cleartextHosts = localhost
+ultimaNexusJvm.android.baseUrl = http://localhost:8080/api
+ultimaNexusJvm.icons.source = ../branding/logo.svg
+----
+
+This registers `.TicketsApplication`, `.MainActivity` and `.AuthRedirectActivity` (with its intent filter), points the application at the network security configuration and the generated icons, and compiles `BuildConfig.BASE_URL`.
+Generated resources reach the build through the Android Gradle plugin's Variant API (`addGeneratedSourceDirectory`), so the task dependency travels with the directory.
+
+== Compose Desktop
+
+A shared multiplatform module produces a `jar`, which is a library: no entry point, no bundled runtime, no installer.
+This plugin supplies the application half, so a module that depends on the shared one produces an `msi`, `dmg` or `deb`.
+
+Wires only the Compose tooling and adds no dependencies of its own, so it works on any Compose Multiplatform application.
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.compose.desktop)
+}
+
+dependencies {
+    implementation(projects.sharedClient)
+}
+----
+
+A module with a `fun main` in `Main.kt` needs no configuration at all.
+
+Packaging needs a JDK with jpackage, which every distribution from 17 onwards includes.
+
+=== Installer formats are resolved to the host
+
+jpackage **cannot cross-compile**: a `dmg` is buildable only on macOS, an `msi` only on Windows.
+So the default asks for the formats the current machine supports rather than a fixed list, and naming a format the host cannot produce fails configuration with a message that says so — instead of failing inside jpackage after the whole application has been compiled and jlinked.
+
+[cols="1,2"]
+|===
+|Host |Formats built by `currentOs`
+
+|Windows |`Msi`, `Exe`
+|macOS |`Dmg`, `Pkg`
+|Linux |`Deb`, `Rpm`
+|===
+
+=== Configuration
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.desktop.mainClass` |**required** |The entry point. A Kotlin `fun main` in `dev/example/Main.kt` compiles to `dev.example.MainKt`. Required rather than defaulted: a default only fits a root-package file, and getting it wrong surfaces as `ClassNotFoundException` at run time.
+|`ultimaNexusJvm.desktop.packageName` |project name |The installed application's name.
+|`ultimaNexusJvm.desktop.packageVersion` |`1.0.0` |Installer version. Never the project version: `msi` caps each part at 255 and `dmg` rejects anything that is not plain digits, so a `-SNAPSHOT` suffix fails packaging.
+|`ultimaNexusJvm.desktop.targetFormats` |`currentOs` |Comma-separated `TargetFormat` names, or `currentOs`.
+|`ultimaNexusJvm.desktop.description` |— |Shown by the installer.
+|`ultimaNexusJvm.desktop.vendor` |— |Shown by the installer.
+|`ultimaNexusJvm.desktop.copyright` |— |Shown by the installer.
+|`ultimaNexusJvm.desktop.icon.linux` |— |Installer icon for Linux (`png`), relative to the project. Without an icon the installer carries the JDK's default.
+|`ultimaNexusJvm.desktop.icon.macos` |— |Installer icon for macOS (`icns`).
+|`ultimaNexusJvm.desktop.icon.windows` |— |Installer icon for Windows (`ico`).
+|`ultimaNexusJvm.icons.source` |— |An SVG from which the three installer icons are generated (see <<_app_icons_from_one_svg>>). A property above still wins for its platform.
+|`ultimaNexusJvm.desktop.icon.directory` |— |A directory holding `icon.png`, `icon.icns` and `icon.ico`; a platform property above wins over it, and a missing file keeps the default for that platform.
+|`ultimaNexusJvm.desktop.modules` |— |Comma-separated JDK modules to bundle. Add one when a runtime `ClassNotFoundException` names it.
+|`ultimaNexusJvm.desktop.includeAllModules` |`false` |Bundle every JDK module. Roughly doubles the installer, so prefer naming the module above.
+|`ultimaNexusJvm.desktop.jvmToolchain` |`25` |jpackage requires 17 or later.
+|===
+
+== Kotlin/Wasm Web
+
+A `wasmJs` target configured with `browser()` and `binaries.executable()` compiles and bundles, but produces no page to open: without an `index.html` naming the generated script there is nothing for a browser to load, so the build succeeds and the application still cannot be run.
+
+This plugin generates that page and adds a task that assembles the servable output.
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.kotlin.wasm.web)
+}
+----
+
+[source,bash]
+----
+./gradlew webDistribution
+----
+
+The generated page carries a full-viewport canvas with no body margin — what a Compose application expects.
+A default margin shows as a border the application cannot paint over, and a canvas that does not track the window leaves the layout fixed at its initial size.
+
+A module that ships its own `src/wasmJsMain/resources/index.html` keeps it: the generated page is only contributed when none is present, so anything the properties below do not cover is added by writing the file.
+
+=== Configuration
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.web.title` |project name |The document title, shown in the browser tab.
+|`ultimaNexusJvm.web.outputFileName` |`<module>.js` |The bundle's file name. Named after the module so two applications served from one host do not overwrite each other's script.
+|`ultimaNexusJvm.web.target` |`wasmJs` |The web target whose source set carries the page.
+|`ultimaNexusJvm.web.devServerPort` |`8081` |Port the development server listens on. Kept off 8080, the toolchain's default, because that is where the backend the proxy forwards to listens.
+|`ultimaNexusJvm.web.devProxyContext` |`/api/` |Request path prefixes the development server forwards to the backend, comma-separated. Matched as a plain prefix, so each ends in a slash (a missing one is added): without one it would also forward the application's own pages whose names start with it. The root path `/`, wildcards and anything but plain path characters are refused. Empty turns the forwarding off.
+|`ultimaNexusJvm.web.devProxyTarget` |`http://localhost:8080` |Where that path is forwarded to.
+|`ultimaNexusJvm.web.oauthCallback` |`false` |Serve `oauth2-callback.html`, the page a provider sign-in ends in, and forward the sign-in routes (`/oauth2/`, `/login/oauth2/`) beside the API prefix. Skipped when `src/wasmJsMain/resources/oauth2-callback.html` exists. See below.
+|`ultimaNexusJvm.web.oauthCallbackChannel` |`federated-sign-in` |The `BroadcastChannel` the page posts its address on; the framework's popup authorisation browser listens on the default. 1-64 letters, digits, `.`, `_`, `-`.
+|`ultimaNexusJvm.web.fonts` |empty |Font files to preload, comma-separated, relative to the page (`.ttf`, `.otf`, `.woff`, `.woff2`; no scheme, host or `..`). The preload hint carries the media type. Required for any non-Latin text — see below.
+|`ultimaNexusJvm.web.icon` |— |`<link rel="icon">` files, comma-separated and relative to the page; each is `file` or `file\|sizes` (`favicon-32.png\|32x32`), and the media type follows the extension. Declared in the served HTML, so the browser, crawlers and link previews see it before the bundle runs.
+|`ultimaNexusJvm.web.manifest` |— |The `<link rel="manifest">` href: the web manifest that makes the application installable.
+|`ultimaNexusJvm.web.appleTouchIcon` |— |The `<link rel="apple-touch-icon">` href.
+|`ultimaNexusJvm.web.themeColor` |— |The `<meta name="theme-color">` content, for example `#1a1a2e`.
+|`ultimaNexusJvm.icons.source` |— |An SVG from which the favicon files and the web manifest are generated; the page head then links to them unless the four properties above say otherwise. See <<_app_icons_from_one_svg>>.
+|===
+
+=== The Sign-In Callback Page
+
+A provider sign-in opens a popup and ends on a page of the application.
+With `ultimaNexusJvm.web.oauthCallback = true` the plugin writes that page, `oauth2-callback.html`, beside the bundle (from the build directory, never the source tree):
+
+* it posts its own address, which carries the one-time code, on a `BroadcastChannel` and closes the popup; `window.opener` is not used, because it is gone once the popup has visited a provider that sends `Cross-Origin-Opener-Policy`;
+* it sends no referrer, loads no other resource and contains one script, so the address with the code cannot leak in a request the page makes;
+* the channel name is validated before it is written into the script.
+
+The development proxy then forwards the broker and Spring Security routes (`/oauth2/`, `/login/oauth2/`) together with the API prefix, so the popup's whole round trip stays on one origin.
+Each prefix ends in a slash on purpose: a bare `/oauth2` is a plain prefix match that would also forward this page, `/oauth2-callback.html`, to the backend, which refuses it, and the popup never reports the code.
+The page and the API must also be served from one origin in production: the access cookie is `SameSite=Strict`, so an absolute API URL on another origin silently stops audio and other cookie-authenticated requests.
+
+=== Non-Latin text needs a font shipped with the application
+
+Compose on WebAssembly draws through Skia, which carries a small bundled Latin set and **no access to
+the system fonts**. Any glyph outside that set renders as a replacement box: Japanese, Chinese,
+Korean, Cyrillic, Greek, Arabic, and most punctuation outside ASCII. Nothing fails — the build
+succeeds, the application runs, and the text is boxes. It is normally noticed on the first screenshot
+of a translated screen.
+
+Two steps are needed, and the plugin covers the first:
+
+. **Ship a covering face and preload it.** Put the file in the web source set's resources and name it,
+  so the browser fetches it in parallel with the bundle rather than after the first frame:
++
+[source,properties]
+----
+ultimaNexusJvm.web.fonts = fonts/NotoSansCJKjp-subset.otf
+----
++
+Prefer a **subset** over a full CJK face — a full one is 15–20 MB, while the kana, the punctuation,
+the application's own catalogue text and the common kanji come to roughly 1–2 MB.
+
+. **Register it with Compose**, which the plugin cannot do for you because it happens in application
+  code. Load the bytes and add the family to `LocalFontFamilyResolver` before the first frame, so it
+  joins Skia's fallback chain and Latin text keeps the default face.
+
+A Latin-only application sets nothing and pays for no extra fetch.
+
+=== Reaching the backend during development
+
+A browser bundle is bound to its page origin, so a client calling a relative API path reaches the
+development server rather than the backend: every request answers `404`, and the application loads
+and can do nothing. The same relative path is correct in production, where one origin serves both
+the bundle and the API.
+
+The plugin forwards that path during development, so the two environments exercise the same
+same-origin code path:
+
+[source,properties]
+----
+ultimaNexusJvm.web.devProxyContext = /api
+ultimaNexusJvm.web.devProxyTarget = http://localhost:8080
+----
+
+Forwarding rather than an absolute base URL in the client: an absolute URL would make every
+development request cross-origin, requiring CORS and credentialed-request handling on the server
+purely as a development artefact, on a code path production never takes.
+
+The forwarding is contributed to the webpack development server's own typed configuration, so a
+module that also ships a `webpack.config.d` snippet keeps it — the two compose rather than one
+replacing the other.
+
+== App Icons from One SVG
+
+Every platform wants its own icon files: Android mipmaps and an adaptive icon, a favicon, a touch icon and a web manifest, and `png`, `ico` and `icns` installer icons.
+Set one property and the Android, web and desktop application plugins generate their set from the same SVG:
+
+[source,properties]
+----
+ultimaNexusJvm.icons.source = ../branding/logo.svg
+ultimaNexusJvm.icons.backgroundColor = #2B1B7E
+----
+
+[cols="2,1,3"]
+|===
+|Property |Default |Description
+
+|`ultimaNexusJvm.icons.source` |— |The complete, square icon artwork, relative to the project. Setting it turns generation on; without it nothing is registered and nothing is downloaded.
+|`ultimaNexusJvm.icons.foregroundSource` |`source` |Artwork for the Android adaptive icon's foreground layer. Design it for the safe zone: the layers are 108dp and only the inner 66dp is never clipped by a launcher mask.
+|`ultimaNexusJvm.icons.backgroundSource` |the colour |Artwork (a gradient, say) for the Android adaptive background layer, rasterised per density as `ic_launcher_background.png`, and the fill behind the flattened web icons (touch icon, maskable icon). Same preflight as every source. Without it the colour below is used.
+|`ultimaNexusJvm.icons.monochromeSource` |— |One-colour artwork for the themed icon (Android 13 and later). Only then is the `monochrome` layer generated and referenced.
+|`ultimaNexusJvm.icons.backgroundColor` |`#FFFFFF` |`#RRGGBB`. The adaptive icon's background layer, the fill behind the touch and maskable icons, and the web manifest background.
+|`ultimaNexusJvm.icons.themeColor` |the background colour |`#RRGGBB`. The web theme colour.
+|`ultimaNexusJvm.icons.name` |label / title / project name |The full application name (`name`) in the web manifest, 1-45 characters, no control characters.
+|`ultimaNexusJvm.icons.shortName` |the name when it is 12 characters or fewer, else none |The manifest `short_name`, shown under a home-screen icon. Used exactly as written, 1-30 characters; above 12 the build warns that a launcher will truncate it. Nothing is ever truncated silently: a long name without a short name simply has no `short_name`.
+|===
+
+[cols="1,3"]
+|===
+|Plugin |Generated (under `build/generated/icons/<platform>`, registered as a resource, never in `src/`)
+
+|Android
+|`mipmap-<density>/ic_launcher.png` (48-192px), `ic_launcher_round.png` (circular mask), `ic_launcher_foreground.png` (108dp layer at each density), optional `ic_launcher_monochrome.png`, `mipmap-anydpi-v26/ic_launcher.xml` and `ic_launcher_round.xml`, `values/ic_launcher_background.xml`. The manifest gets `android:icon` and `android:roundIcon`.
+
+|Web
+|`favicon.svg` (copy), `favicon-32.png`, `favicon.ico` (16, 32, 48), `apple-touch-icon.png` (180, flattened on the background colour), `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` (artwork in the inner 80 percent, W3C safe zone), `manifest.webmanifest`. The page head links to them.
+
+|Desktop
+|`icon.png` (512), `icon.ico` (16-256), `icon.icns` (128-1024). They feed the Compose installer icon settings of Linux, Windows and macOS.
+|===
+
+=== How it runs without native tooling
+
+Nothing is installed on the build machine and nothing runs at configuration time.
+The SVG is rasterised by Apache Batik 1.20, a pure-JVM library, in a private classloader built over the jars of a dedicated `ultimaNexusIconRasteriser` configuration.
+That configuration is declared only when `ultimaNexusJvm.icons.source` is set, so Batik is neither on the plugin's own runtime classpath nor resolved by a build that keeps hand-made icons; `java.awt` and `ImageIO` do the compositing (centring, margins, circular mask, flattening) and PNG encoding.
+`java.awt` and `ImageIO` alone cannot read SVG, and the alternatives need a native tool (ImageMagick, rsvg, Inkscape) or a browser, which a build must not assume.
+The `ico` and `icns` containers are written directly: both carry PNG payloads, which every supported OS reads.
+
+An override of the Batik version is a catalog entry named `batik-transcoder`.
+
+=== Security
+
+The SVG is the project's own file, but a build still must not execute or fetch anything because an SVG says so:
+
+* Before rasterising, a preflight refuses a file larger than 2 MiB, a `DOCTYPE` or entity declaration (entity expansion), `script` and `foreignObject` elements, event-handler attributes, and any `href`, `xlink:href` or `url()` that is not a fragment (`#id`) or a `data:` URI. The message names the property.
+* Batik is configured with `KEY_EXECUTE_ONLOAD=false`, no allowed script types and `KEY_ALLOW_EXTERNAL_RESOURCES=false`, after the external-resource (SSRF) and script-execution advisories of the 1.16 line (CVE-2022-44729 and related) that 1.17 closed.
+* Colours are validated as `#RRGGBB` before they reach XML or JSON; the application name is JSON-escaped.
+
+== Current Practice Checked
+
+Checked on 2026-11-07:
+
+* *Android network security.* Cleartext is disabled by default from API 28; an app that needs it opts in per domain with `cleartextTrafficPermitted="true"`, and the platform documents base-config cleartext as something to avoid. From API 37 loopback addresses are implicitly permitted. This is why the plugin generates a per-host exception only and never touches `base-config`. https://developer.android.com/privacy-and-security/security-config
+* *Adaptive icons.* Layers are 108dp, the inner 66dp is the never-clipped safe zone, a `monochrome` layer enables themed icons from Android 13 (Android 16 QPR 2 themes icons automatically when none is supplied). https://developer.android.com/develop/ui/views/launch/icon_design_adaptive
+* *Generated Android resources.* AGP's guidance is the Variant API, `variant.sources.res?.addGeneratedSourceDirectory(task, Task::outputDirectory)`, with no work or network at configuration time. That is how network config and icons are registered. https://developer.android.com/build/extend-agp
+* *Redirects.* RFC 8252 section 7: private-use schemes in reverse-domain form, or claimed `https` links, which the plugin marks `autoVerify`. https://www.rfc-editor.org/rfc/rfc8252
+* *SVG rasterising.* Apache Batik 1.20 (published 2026-10-20) is the maintained pure-JVM SVG transcoder; the 2026 advisories listed against `batik-codec` and `xmlgraphics-commons` by scanners were attributed by the project to a fork, not to the Apache artefacts (XML Graphics mailing list, general@xmlgraphics.apache.org). https://repo1.maven.org/maven2/org/apache/xmlgraphics/batik-transcoder/maven-metadata.xml
+* *Plugin classpath.* Gradle documents the root `plugins { ... apply false }` pattern for loading a plugin once for all projects, and that the `plugins {}` block of a settings script only sets default versions (PluginDependenciesSpec). The settings plugin relies on the settings classpath being the parent of every project's scope, the same property the complete settings bundle already uses to apply bundles by id. That behaviour is established by `MultiplatformConsumerProofTest` against the published artefact rather than assumed. https://docs.gradle.org/current/javadoc/org/gradle/plugin/use/PluginDependenciesSpec.html
+* *Versions.* Kotlin 2.4.20, Compose Multiplatform 1.13, Android Gradle plugin 9.3.2, Ktor 3.6.0 (the framework's own), Gradle 9.
+
+== See Also
+
+* xref:frontend-plugins.adoc[Frontend Plugins]
+* xref:creating-custom-bundles.adoc[Creating Custom Bundles]

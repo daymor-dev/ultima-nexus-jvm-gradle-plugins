@@ -1,0 +1,117 @@
+= Quality Tool Defaults
+:toc: left
+:toclevels: 3
+
+This page describes how the check plugins run Checkstyle, PMD, SpotBugs and dependency analysis by default, what they report, and how to change each default.
+The defaults aim at a short feedback loop: the cheap tools run in the fast lifecycle, the expensive ones run once, on the source sets where their findings matter.
+
+== Lifecycle tasks
+
+[cols="1,3"]
+|===
+|Task |Runs
+
+|`qualityFast`
+|Spotless check, Checkstyle, PMD and the `javac` lint gate. No SpotBugs, no dependency analysis.
+
+|`qualityCheck`, `qualityGate`
+|The fast set plus SpotBugs, dependency analysis and the classpath-collision check. Neither runs tests.
+
+|`qualityFix`
+|Applies the automatic corrections (formatting).
+|===
+
+== One report for all tools
+
+When `qualityFast`, `qualityCheck` or `qualityGate` is requested, Checkstyle, PMD and SpotBugs run with `ignoreFailures` switched on, so a single run collects the findings of every tool instead of stopping at the first one.
+The `qualityReport` task finalises the lifecycle task, merges the reports and then fails the build if any tool reported a finding.
+
+[cols="1,3"]
+|===
+|Output |Content
+
+|`build/reports/quality/summary.txt`
+|Findings per tool and one line per finding.
+
+|`build/reports/quality/quality.sarif`
+|One SARIF 2.1.0 log with a run for Checkstyle, PMD and SpotBugs, for editors and code-scanning services.
+|===
+
+Details:
+
+* SpotBugs reports are read only when `qualityCheck` or `qualityGate` is requested, and only from SpotBugs tasks that are enabled. `qualityFast` never reads a stale SpotBugs report.
+* A tool task run alone (`checkstyleMain`, `pmdMain`, `spotbugsMain`) fails as it always did; `qualityReport` is not involved.
+* `qualityReport` is written per project. Run with `--continue` so that one failing module does not hide the findings of the others.
+* Detection reads the requested task names, which are part of the configuration-cache key, so the behaviour is configuration-cache safe.
+* `spotlessCheck` and `projectHealth` (dependency analysis) are not part of the merged report. They stop the build natively with their own message.
+
+== Where the tools run
+
+SpotBugs::
+Runs on the `main` source set only. The SpotBugs tasks of every other source set are disabled.
+Opt more in with `spotbugs.additionalSourceSets=integrationTest,functionalTest` in `gradle.properties`.
+Compatibility note: findings in test code are usually of low value, and SpotBugs cost grows with every source set analysed.
+
+Dependency analysis::
+Covers `main` and `test`. Every other source set of a subproject is skipped with `ignoreSourceSet`.
+Opt more in with `dependencyAnalysis.includeSourceSets=integrationTest`.
+The root plugin (`check.dependencies.root`) registers the skip from the root project, so it works with the subproject plugin unchanged.
+Compatibility note: advice for classpaths of skipped source sets is no longer produced.
+
+Checkstyle and PMD::
+Run on every source set, in `qualityFast` too.
+Compatibility note: both write an XML report in addition to HTML (and SARIF for Checkstyle) because `qualityReport` parses it.
+
+Checkstyle result cache::
+Stays disabled. Gradle keeps the cache file at an absolute path under the build directory, which makes the task's cache key machine specific (gradle/gradle issue 13927), and the measured saving is under three seconds per run.
+
+== Failing loudly on missing configuration
+
+A quality tool that silently falls back to generic defaults reports "no findings" without having checked anything meaningful.
+The tool tasks therefore fail, before the tool starts, with a message that names the cause when:
+
+* the quality-config artifact (`ultima-nexus-jvm-check`) cannot be resolved and the project sets no configuration of its own (the resolution failure is included in the message);
+* a custom path (`checkstyle.configFile`, `checkstyle.headerFile`, `checkstyle.suppressionsFile`, `checkstyle.fileSuppressionsFile`, `pmd.ruleSetFile`, `pmd.testRuleSetFile`, `spotbugs.excludeFilterFile`) points to a file that does not exist.
+
+The check runs when a tool task executes, not while configuring, so `help`, IDE sync and `exportQualityTools` keep working offline.
+To accept the generic defaults on purpose, set `check.allowGenericDefaults=true`. This opt-in never excuses a custom path to a missing file.
+
+== Properties
+
+[cols="2,1,3"]
+|===
+|Property |Default |Effect
+
+|`spotbugs.additionalSourceSets`
+|none
+|Comma-separated source sets that SpotBugs analyses in addition to `main`.
+
+|`dependencyAnalysis.includeSourceSets`
+|none
+|Comma-separated source sets that dependency analysis covers in addition to `main` and `test`.
+
+|`check.allowGenericDefaults`
+|`false`
+|Allow Checkstyle, PMD and SpotBugs to run on generic defaults when the quality-config artifact is unavailable.
+|===
+
+== Isolated Projects
+
+Isolated Projects is an incubating Gradle feature (incubating since Gradle 9.7, not enabled by default, not yet recommended for production).
+The check plugins are not compatible with it today, and the plugin framework does not declare compatibility:
+
+* the dependency-analysis root plugin configures subprojects from the root project (`subprojects {}`), which reads other projects' state;
+* the Gradle plugins the framework builds on (dependency analysis, SpotBugs, Spotless) each have their own, independently moving status that has to be re-checked before the feature is switched on.
+
+Per-project plugins (Checkstyle, PMD, SpotBugs, `qualityReport`) read only their own project and the build's start parameters.
+No change is planned until the third-party plugins declare compatibility.
+
+== Error Prone
+
+Error Prone is not part of the defaults, and nothing in the framework configures it. Findings of the research so far:
+
+* The Gradle plugin `net.ltgt.errorprone` (5.x) requires Gradle 7.1 or later and JDK 11 or later for compilation, and passes `-XDaddTypeAnnotationsToSymbol=true`, which NullAway needs on current JDKs.
+* It runs inside `javac`, so it would extend `compileJava` rather than add a separate task, and its cost lands in every compilation, including `qualityFast`.
+* Not yet established: support for the JDK the framework targets, the compile-time overhead on a real module, and how its checks overlap with the existing PMD and SpotBugs rulesets.
+
+Adopting it needs a measured pilot on one module first; until then it stays opt-in per project by applying the plugin directly.

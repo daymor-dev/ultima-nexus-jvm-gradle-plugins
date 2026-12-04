@@ -4,6 +4,7 @@
 
 Get a fully configured Gradle build running in under five minutes.
 
+
 == Option A: One-Plugin Setup (Recommended)
 
 For multi-module projects where all subprojects share the same conventions, apply a single plugin in `settings.gradle.kts` and you are done.

@@ -29,6 +29,11 @@
  * the build with "property 'svc'/'tokenService'/'inputProperties' doesn't have a configured
  * value". Applying both from ONE module (one classloader) keeps the ordering intact.
  *
+ * It bundles a FRONTEND, so it belongs to a project that ships one. The application bundle
+ * applies it for a `-fullstack` archetype and never for a `-backend` one, which publishes an
+ * API and no UI; a backend project that applies it by hand ends up requiring a Vaadin dev
+ * server for an interface it does not have.
+ *
  * This is the ONLY place the frontend and persistence plugins are deliberately coupled. The
  * `plugins-frontend` and `plugins-persistence` modules stay independent and standalone;
  * remove this whole `plugins-integration` module once the upstream Vaadin bug is fixed.

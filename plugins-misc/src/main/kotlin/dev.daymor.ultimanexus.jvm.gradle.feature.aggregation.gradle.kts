@@ -16,15 +16,16 @@
 
 
 import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectLayout
 
 /**
  * Aggregation plugin for multi-module projects.
  * Aggregates reports and metrics from subprojects into a single location.
  *
- * Uses Gradle's project model (subprojects) to automatically discover
- * which subprojects exist and which report plugins they use.
- * No manual configuration is needed — works with any settings plugin
- * or custom settings.gradle.kts.
+ * Discovers the subprojects the way the project-structure settings plugin includes them (directories with a
+ * build file within `projectStructureDepth`, minus `projectStructureExclusions`) and which report plugins they
+ * use. It never reads another project's model, so it works under Isolated Projects. Which subprojects are JVM
+ * components is decided by variant-aware dependency resolution (see below), not by a guess.
  *
  * Report plugins are only applied if subprojects use the corresponding plugin.
  * This is determined by scanning subproject build files for report or
@@ -81,10 +82,12 @@ private val reportPlugins = listOf(
     )
 )
 
-val buildContents = subprojects
-    .map { it.buildFile }
-    .filter { it.exists() }
-    .map { it.readText() }
+val includedProjects = ProjectLayout.includedProjects(project)
+val candidateDirectories = includedProjects.values.toList()
+
+val buildContents = candidateDirectories
+    .map { providers.fileContents(layout.projectDirectory.file("$it/build.gradle.kts")).asText.getOrElse("") }
+    .filter { it.isNotEmpty() }
 
 reportPlugins
     .filter { config ->
@@ -94,6 +97,25 @@ reportPlugins
     }
     .forEach { apply(plugin = it.pluginId) }
 
-subprojects.forEach { sub ->
-    dependencies.add("internal", sub)
+val jvmCandidates = configurations.create("aggregationJvmCandidates") {
+    description = "Every included project, resolved by JVM variant to learn which ones are JVM components"
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+    attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+    }
 }
+includedProjects.keys.sorted().forEach {
+    jvmCandidates.dependencies.add(dependencyFactory.createProjectDependency(it))
+}
+
+val jvmComponents: Provider<List<Dependency>> = jvmCandidates.incoming.resolutionResult.rootComponent.map { root ->
+    root.dependencies
+        .filterIsInstance<ResolvedDependencyResult>()
+        .map { (it.selected.id as ProjectComponentIdentifier).projectPath }
+        .sorted()
+        .map { dependencyFactory.createProjectDependency(it) }
+}
+configurations.getByName("internal").dependencies.addAllLater(jvmComponents)

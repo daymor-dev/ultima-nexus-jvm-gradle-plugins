@@ -17,7 +17,13 @@
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.EnabledWhen
+import dev.daymor.ultimanexus.jvm.gradle.util.ExtractSchemaTask
+import dev.daymor.ultimanexus.jvm.gradle.util.LocatedUnder
 import javax.inject.Inject
+import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.jvm.toolchain.JavaToolchainService
+import org.gradle.api.tasks.PathSensitivity
 import org.jooq.codegen.gradle.CodegenTask
 import org.jooq.meta.jaxb.ForcedType
 
@@ -55,10 +61,35 @@ import org.jooq.meta.jaxb.ForcedType
  * }
  * ```
  *
- * A consumer whose schema is itself produced at build time (for example by
- * an annotation processor that emits migrations) generates that SQL into a
- * directory first and points `scriptsDir` at it, depending the codegen on
- * that generation step. The plugin stays unaware of how the SQL was produced.
+ * A consumer whose schema is itself produced at build time by an annotation
+ * processor sets `schemaFromAnnotationProcessor`, and the plugin runs that
+ * two-phase build itself:
+ *
+ * ```kotlin
+ * jooqCodegenConfig {
+ *     basePackage = "com.example.app.jooq"
+ *     schemaFromAnnotationProcessor = true
+ *     // Optional — the processor option that selects its schema-only pass:
+ *     schemaProcessorOption = "com.example.phase=migrations"
+ * }
+ * ```
+ *
+ * The schema-extraction compile is an implementation detail of that switch: it
+ * runs the processor with `-proc:only` against a throwaway output directory,
+ * feeds what it emits to jOOQ codegen, and the normal compile then builds the
+ * adapter against the generated tables. `scriptsDir` is defaulted to the
+ * extraction output, so a consumer using this mode does not set it at all.
+ *
+ * Hand-written sources may reference types only the full build generates (a
+ * repository, the jOOQ tables). The schema pass does not generate them, so
+ * javac reports those symbols as unresolved; such errors are expected and
+ * written to `build/generated-jooq-schema/javac-diagnostics.txt` (logged at
+ * `--info`). Any other compile error, a processor that throws, or a pass that
+ * emits no `.sql` file fails the build.
+ *
+ * A consumer whose SQL is produced some other way generates it into a directory
+ * first and points `scriptsDir` at it, depending the codegen on that step. The
+ * plugin stays unaware of how the SQL was produced.
  */
 
 plugins {
@@ -81,6 +112,25 @@ interface JooqForcedType {
 abstract class JooqCodegenConfigExtension {
     abstract val scriptsDir: Property<String>
 
+    /**
+     * Whether the SQL schema is emitted by this project's own annotation
+     * processor, requiring a schema-extraction pass before codegen.
+     */
+    abstract val schemaFromAnnotationProcessor: Property<Boolean>
+
+    /**
+     * The `-A` processor option selecting the processor's schema-only pass,
+     * without the `-A` prefix. Ignored unless
+     * [schemaFromAnnotationProcessor] is set.
+     */
+    abstract val schemaProcessorOption: Property<String>
+
+    /**
+     * The subdirectory of the extraction output holding the emitted SQL.
+     * Ignored unless [schemaFromAnnotationProcessor] is set.
+     */
+    abstract val schemaResourcePath: Property<String>
+
     abstract val basePackage: Property<String>
 
     abstract val includes: Property<String>
@@ -100,8 +150,21 @@ abstract class JooqCodegenConfigExtension {
 }
 
 val config = extensions.create<JooqCodegenConfigExtension>("jooqCodegenConfig")
-config.scriptsDir.convention("src/main/resources/db/migration")
+config.schemaFromAnnotationProcessor.convention(false)
+config.schemaResourcePath.convention("classes/META-INF/db")
 config.basePackage.convention("${project.group}.jooq")
+
+val schemaExtractionDir = layout.buildDirectory.dir("generated-jooq-schema")
+
+config.scriptsDir.convention(
+    config.schemaFromAnnotationProcessor.map { fromProcessor ->
+        if (fromProcessor) {
+            schemaExtractionDir.get().asFile.path + "/" + config.schemaResourcePath.get()
+        } else {
+            layout.projectDirectory.dir("src/main/resources/db/migration").asFile.path
+        }
+    }
+)
 
 val jooqMetaExtensions: Any =
     getLibsCatalogOrNull(project)?.let { getLibraryOrNull(it, "jooq-meta-extensions") }
@@ -127,6 +190,41 @@ tasks.named<JavaCompile>("compileJava") {
     dependsOn(tasks.named("jooqCodegen"))
 }
 
+fun resolveScriptsDir(): Directory {
+    val configured = config.scriptsDir.get()
+    return if (File(configured).isAbsolute) {
+        layout.dir(provider { File(configured) }).get()
+    } else {
+        layout.projectDirectory.dir(configured)
+    }
+}
+
+val projectJavaLauncher =
+    extensions.getByType<JavaToolchainService>().launcherFor(extensions.getByType<JavaPluginExtension>().toolchain)
+
+val extractJooqSchema =
+    tasks.register<ExtractSchemaTask>("extractJooqSchema") {
+        group = "build"
+        description = "Runs the annotation processor in its schema-only pass so jOOQ codegen has a schema."
+
+        sources.from(sourceSets["main"].allJava.matching { exclude(LocatedUnder(generatedJooqDir)) })
+        classpath.from(configurations.named("compileClasspath"))
+        processorPath.from(configurations.named("annotationProcessor"))
+        processorOption.set(config.schemaProcessorOption)
+        encoding.convention("UTF-8")
+        schemaResourcePath.set(config.schemaResourcePath)
+        schemaFileExtension.set("sql")
+        schemaName.set("SQL schema")
+        javaLauncher.convention(projectJavaLauncher)
+        outputDirectory.set(schemaExtractionDir)
+        onlyIf(
+            "the schema is emitted by this project's annotation processor",
+            EnabledWhen(config.schemaFromAnnotationProcessor)
+        )
+    }
+
+tasks.named("jooqCodegen") { dependsOn(extractJooqSchema) }
+
 plugins.withId("com.autonomousapps.dependency-analysis") {
     afterEvaluate {
         tasks.named("explodeCodeSourceMain") {
@@ -136,9 +234,10 @@ plugins.withId("com.autonomousapps.dependency-analysis") {
 }
 
 tasks.withType<Checkstyle>().configureEach { exclude("**/jooq/**") }
+tasks.withType<Pmd>().configureEach { exclude("**/jooq/**") }
 
 afterEvaluate {
-    val scriptsGlob = layout.projectDirectory.dir(config.scriptsDir.get()).asFile.path + "/" + migrationScripts
+    val scriptsGlob = resolveScriptsDir().asFile.path + "/" + migrationScripts
     val resolvedPackage = config.basePackage.get()
     val resolvedIncludes = config.includes.orNull
     val resolvedExcludes = config.excludes.orNull
@@ -187,7 +286,9 @@ afterEvaluate {
         }
     }
     tasks.named<CodegenTask>("jooqCodegen") {
-        inputs.dir(layout.projectDirectory.dir(config.scriptsDir.get()))
-            .withPropertyName("scriptsDir").optional()
+        inputs.files(fileTree(resolveScriptsDir()) { include(migrationScripts) })
+            .withPropertyName("scriptsDir")
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+            .optional()
     }
 }

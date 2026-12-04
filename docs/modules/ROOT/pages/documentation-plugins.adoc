@@ -57,6 +57,15 @@ The `addStaticIndex` task copies files matching the configured patterns from the
 By default, it copies `*.html`, `*.png`, `*.ico`, `*.svg`, `*.jpg`, and `*.webp` files.
 Customize via the extension or `gradle.properties` to add or restrict file types.
 
+=== Node Tool State
+
+The Antora and Antora UI plugins configure the Node Gradle plugin so that the downloaded Node.js distribution and the npm, yarn and pnpm work directories live under `build/node/` (`nodejs`, `npm`, `yarn`, `pnpm`), not under `<project>/.gradle/`.
+The state is build-owned, removed by `clean` and no longer rewritten inside the source tree, which keeps the configuration cache entry stable.
+
+.Migration note
+NOTE: Existing `docs/.gradle/nodejs` directories are no longer used and can be deleted; the next build downloads Node.js into `build/node/nodejs`.
+Override the locations with `node { workDir.set(...) }` in your build script if needed.
+
 === What Is Antora?
 
 Antora is a documentation site generator that creates static HTML documentation sites from AsciiDoc content.

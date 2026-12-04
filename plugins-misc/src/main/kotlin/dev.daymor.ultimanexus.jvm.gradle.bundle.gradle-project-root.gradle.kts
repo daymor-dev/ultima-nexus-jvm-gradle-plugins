@@ -34,5 +34,6 @@ plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.base.lifecycle.root")
     id("dev.daymor.ultimanexus.jvm.gradle.check.dependencies.root")
     id("dev.daymor.ultimanexus.jvm.gradle.check.format-gradle.root")
+    id("dev.daymor.ultimanexus.jvm.gradle.check.quality-export")
     id("dev.daymor.ultimanexus.jvm.gradle.feature.aggregation")
 }

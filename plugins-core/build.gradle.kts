@@ -29,7 +29,8 @@ dependencies {
 }
 
 group = prop("groupId")
-version = prop("version")
+
+apply(from = "publication.gradle.kts")
 
 gradlePlugin {
     website = prop("pluginWebsite")
@@ -39,6 +40,16 @@ gradlePlugin {
         named(libs.plugins.ultimanexus.jvm.composite.build.get().pluginId) {
             displayName = prop("plugin.feature.composite-build.displayName")
             description = prop("plugin.feature.composite-build.description")
+            tags = prop("pluginTags").split(",")
+        }
+        named("dev.daymor.ultimanexus.jvm.gradle.feature.gradle-plugin-publish") {
+            displayName = prop("plugin.feature.gradle-plugin-publish.displayName")
+            description = prop("plugin.feature.gradle-plugin-publish.description")
+            tags = prop("pluginTags").split(",")
+        }
+        named("dev.daymor.ultimanexus.jvm.gradle.feature.central-bundles") {
+            displayName = prop("plugin.feature.central-bundles.displayName")
+            description = prop("plugin.feature.central-bundles.description")
             tags = prop("pluginTags").split(",")
         }
         named("dev.daymor.ultimanexus.jvm.gradle.test.gradle-plugin") {
@@ -59,6 +70,5 @@ testing.suites.named<JvmTestSuite>("test") {
     dependencies {
         implementation(libs.junit.jupiter.params)
         implementation(libs.assertj.core)
-        implementation(libs.mockk)
     }
 }

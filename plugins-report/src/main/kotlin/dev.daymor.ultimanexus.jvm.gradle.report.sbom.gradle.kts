@@ -25,16 +25,29 @@
  * Output:
  *   - build/reports/sbom/bom.json
  */
+import dev.daymor.ultimanexus.jvm.gradle.util.IsolatedProjects
+import org.cyclonedx.gradle.CyclonedxAggregateTask
+import org.cyclonedx.gradle.CyclonedxDirectTask
+
 plugins {
     java
-    id("org.cyclonedx.bom")
 }
 
-tasks.cyclonedxDirectBom {
-    includeConfigs.add(configurations.runtimeClasspath.name)
-}
+val verificationOnlyTasks = setOf("check", "qualityFast", "qualityCheck", "qualityGate", "qualityFix", "qualityReport")
+val requestedTasks = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+val verificationOnly = requestedTasks.isNotEmpty() && requestedTasks.all { it in verificationOnlyTasks }
 
-tasks.cyclonedxBom {
-    jsonOutput = layout.buildDirectory.file("reports/sbom/bom.json")
-    xmlOutput.unsetConvention()
+val rootUnderIsolatedProjects = path == ":" && IsolatedProjects.isEnabled(providers)
+
+if (!verificationOnly && !rootUnderIsolatedProjects) {
+    pluginManager.apply("org.cyclonedx.bom")
+
+    tasks.named<CyclonedxDirectTask>("cyclonedxDirectBom") {
+        includeConfigs.add(configurations.runtimeClasspath.name)
+    }
+
+    tasks.named<CyclonedxAggregateTask>("cyclonedxBom") {
+        jsonOutput = layout.buildDirectory.file("reports/sbom/bom.json")
+        xmlOutput.unsetConvention()
+    }
 }

@@ -28,8 +28,26 @@ object TaskConfigUtils {
         tasks.named("qualityGate") { dependsOn(tasks.named(taskName)) }
     }
 
+    /**
+     * Registers the task in the `qualityFast` lifecycle only (fast feedback loop: formatting, style
+     * and compiler checks). Use [addToQualityGates] for tasks that belong to the full gate.
+     */
+    fun Project.addToQualityFast(taskName: String) {
+        tasks.named("qualityFast") { dependsOn(tasks.named(taskName)) }
+    }
+
+    /**
+     * Registers the task in `qualityFast`, `qualityCheck` and `qualityGate`. Use for cheap checks
+     * that are part of both the fast loop and the full gate.
+     */
+    fun Project.addToQualityFastAndGates(taskName: String) {
+        addToQualityFast(taskName)
+        addToQualityGates(taskName)
+    }
+
     inline fun <reified T : DefaultTask> Project.configureAllCheckTasksWithJavaPlugin(
-        mainTaskGroup: String = Defaults.TaskGroup.VERIFICATION
+        mainTaskGroup: String = Defaults.TaskGroup.VERIFICATION,
+        addToFast: Boolean = false,
     ) {
         plugins.withType(JavaPlugin::class.java) {
             tasks.withType(T::class.java).configureEach {
@@ -39,6 +57,9 @@ object TaskConfigUtils {
             }
             tasks.named("qualityCheck") { dependsOn(tasks.withType(T::class.java)) }
             tasks.named("qualityGate") { dependsOn(tasks.withType(T::class.java)) }
+            if (addToFast) {
+                tasks.named("qualityFast") { dependsOn(tasks.withType(T::class.java)) }
+            }
         }
     }
 }

@@ -29,35 +29,83 @@ This bundle includes:
 
 == Lifecycle Integration
 
-All check plugins register their tasks with two lifecycle tasks provided by the `lifecycle` plugin:
+All check plugins register their tasks with the lifecycle tasks provided by the `lifecycle` plugin:
+
+`qualityFast`:: The fast feedback loop: the formatting check (`spotlessCheck`), Checkstyle, PMD and `javac` with `-Werror`.
+It deliberately leaves out SpotBugs, dependency analysis (`projectHealth`), classpath collision detection and tests.
+Suitable for pre-commit hooks and the edit loop.
 
 `qualityCheck`:: Runs all verification tasks without auto-fixing anything.
 Suitable for CI pipelines where you want to detect issues, not fix them.
 
-`qualityGate`:: Runs auto-formatting first (via Spotless), then runs all verification tasks.
-Suitable for local development.
-Run this before committing.
+`qualityGate`:: The full gate: everything in `qualityFast` plus SpotBugs, dependency analysis and classpath collision detection.
+Like `qualityCheck` it never rewrites sources.
+
+`qualityFix`:: Applies the automatic corrections (`spotlessApply`).
+Run it when `qualityFast`, `qualityCheck` or `qualityGate` reports a formatting violation.
 
 [source,bash]
 ----
+# Fast feedback while editing
+./gradlew qualityFast
+
 # Verify only (CI)
 ./gradlew qualityCheck
 
-# Auto-format then verify (local development)
+# Full gate, no source changes
 ./gradlew qualityGate
+
+# Fix formatting, then re-run a check
+./gradlew qualityFix
 ----
+
+[NOTE]
+.Behaviour change: `qualityGate` no longer reformats sources
+====
+Earlier versions made `qualityGate` run `spotlessApply` first, so the gate silently rewrote files.
+`qualityGate` now depends on `spotlessCheck` and fails on a formatting violation, like `qualityCheck`.
+Builds that relied on the gate fixing formatting should run `./gradlew qualityFix` first (or `./gradlew qualityFix qualityGate`).
+====
+
+Spring AOT tasks (`processAot`, `processTestAot`, `compileAotJava`) and SBOM generation are not part of any quality lifecycle task or of `check`.
+
+=== Registering tasks from a plugin
+
+Plugins register their tasks through helpers in `TaskConfigUtils`:
+
+[cols="2,3"]
+|===
+|Helper |Effect
+
+|`Project.addToQualityGates(taskName)`
+|`qualityCheck` and `qualityGate`
+
+|`Project.addToQualityFast(taskName)`
+|`qualityFast` only
+
+|`Project.addToQualityFastAndGates(taskName)`
+|`qualityFast`, `qualityCheck` and `qualityGate`
+
+|`configureAllCheckTasksWithJavaPlugin<T>(mainTaskGroup, addToFast = false)`
+|All tasks of type `T` join `qualityCheck` and `qualityGate`; with `addToFast = true` also `qualityFast`
+|===
+
+=== Up-to-date behaviour
+
+`detectClasspathCollisions` declares the runtime classpath and its exclusions as inputs and writes `build/reports/classpath-collisions/report.txt` on success, so it is skipped while the classpath is unchanged.
+`checkVersionConsistency` likewise declares the platform constraints and the resolved runtime classpath as inputs.
 
 == Task Execution Order
 
 The check tasks run in a specific order to ensure formatting happens before verification:
 
-1. *Spotless formatting* (`spotlessApply` or `spotlessCheck`)
+1. *Spotless formatting check* (`spotlessCheck`; `spotlessApply` only through `qualityFix`)
 2. *Checkstyle* (`checkstyleMain`, `checkstyleTest`, ...)
 3. *PMD* (`pmdMain`, `pmdTest`, ...) -- preceded by `mergePmdFilter`
 4. *SpotBugs* (`spotbugsMain`, `spotbugsTest`, ...) -- preceded by `mergeSpotBugsFilter`
 
 This ordering is important: Spotless formats the code first so that Checkstyle does not report formatting issues that would be auto-fixed anyway.
-The merge tasks depend on `compileJava` and run automatically before their respective analysis tools.
+The merge tasks run after `compileJava` when it is in the build (the analysis tools depend on it) and automatically before their respective analysis tools; they do not trigger compilation themselves, so the quality export needs no compiled classes.
 
 == Configuration Resolution
 
@@ -99,6 +147,36 @@ checkstyle.headerFile=config/checkstyle/header.txt
 checkstyle.suppressionsFile=config/checkstyle/suppressions.xml
 checkstyle.fileSuppressionsFile=config/checkstyle/file-suppressions.xml
 ----
+
+=== Ruleset Inputs
+
+The ruleset references a licence-header file and two suppressions files by absolute path, and
+Checkstyle fails at module initialisation if one is missing — before it analyses a single source
+file. Defaults for all three ship inside the check artefact and are extracted on demand, so a new
+project needs none of them to run its first check.
+
+Resolution order per file, first match winning:
+
+. the path set through `checkstyleConfig` or the matching `checkstyle.*` property;
+. `checkstyle/headerFile.txt`, `checkstyle/checkstyle-suppressions.xml`, or
+  `checkstyle/checkstyle-file-suppressions.xml` in the root project, when present;
+. the default shipped in the check artefact.
+
+The shipped defaults are deliberately minimal — an Apache-2.0 header pattern, no XPath suppressions,
+and file suppressions covering only the JMH benchmark tier, where literal iteration counts and JMH's
+own field naming are expected. A project needing more declares its own file and points the matching
+property at it.
+
+=== Generated Sources
+
+Sources under `build/generated/` are excluded from analysis. Generated code is the
+emitting tool's output rather than code an author can edit, so violations reported
+there could not be fixed in the project being checked.
+
+The exclusion filters the task's source rather than relying on the generated tree
+being absent from the source set, because that differs by tool: KSP registers its
+output directory as a Java source directory, while javac's annotation processing
+does not.
 
 === Reports
 
@@ -172,6 +250,99 @@ NOTE: The https://github.com/daymor-dev/ultima-nexus-jvm[Ultima Nexus JVM] frame
 * Parallel analysis using half of available CPUs
 * Filter fragment merging from `META-INF/pmd-filters/`
 * Runs after Checkstyle tasks
+* Sources under `build/generated/` are excluded, for the same reason they are
+  excluded from Checkstyle
+
+=== Known issue: ConcurrentModificationException in type inference
+
+PMD 7.19.0 (this plugin's catalog version) and 7.28.0 (the latest release on Maven Central on 2026-10-23, see
+https://repo1.maven.org/maven2/net/sourceforge/pmd/pmd-java/maven-metadata.xml) abort on a source file that contains a
+generic call (a method call or a diamond constructor call) whose type parameters are *F-bounded with an intersection
+bound and a second parameter that depends on the first*, and whose second parameter is fixed only by the argument. The
+analysis of that file fails with a `ConcurrentModificationException` in `IncorporationAction$CheckBound`, which the
+quality report surfaces as a processing error.
+
+The trigger, reduced to the JDK alone (PMD 7.28.0 CLI, any rule, `--aux-classpath` with the compiled class):
+
+[source,java]
+----
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
+
+class Repro {
+    static final class Names extends ArrayList<String> { }
+
+    static <I extends Comparable<? super I> & Serializable, M extends List<I>> M find(Class<M> type) {
+        return null;
+    }
+
+    void run() {
+        Names n = find(Names.class); // ContextedRuntimeException: java.util.ConcurrentModificationException
+    }
+}
+----
+
+Narrowing, each checked on 2026-10-23: dropping `& Serializable`, dropping `? super`, or having only the single
+parameter `I` removes the crash; a diamond constructor call (`new Cache<>(value)`) of a class with the same two
+type parameters crashes the same way.
+
+The fix on the consumer's side differs between the two call kinds (found while applying it to the framework's tests):
+
+* *Generic method call*: explicit type arguments work. `Repro.<String, Names>find(Names.class)` analyses cleanly.
+* *Constructor call*: explicit type arguments do *not* work while the `UseDiamondOperator` rule is active. That rule
+  re-infers the constructor call with its type arguments removed, and that re-inference hits the same crash, so
+  `new Cache<UUID, Company>(...)` still ends in a processing error. What works is a private generic helper that holds
+  the constructor call (`new Cache<>(...)` or the explicit form); callers spell out the type arguments through the
+  helper's own type parameters, or call a non-generic wrapper (for example a `planOf(...)` that calls a generic
+  `newPlan(...)`). Where `UseExplicitTypes` then objects to `final var x = new XContribution()`, replace the `var` by
+  the explicit type.
+
+The constructor behaviour needs the `UseDiamondOperator` rule, which belongs to the check artifact's ruleset; the
+guard test in `plugins-check` (`PmdInferenceDefectGuardTest`) could not reproduce it with a minimal fixture project
+and therefore covers the method-call case only.
+
+The proof that a fix works is the PMD report, not the build verdict: Gradle's `pmdMain`/`pmdTest` succeed (or only
+report violations) even when a file hit a processing error, so read `build/reports/pmd/*.xml` and check that it
+contains neither `ConcurrentModificationException` nor `<error`. The plugin has no workaround of its own, and an
+exclusion of the file from `pmdTest` is not needed.
+
+An upstream search on 2026-10-23 (GitHub issue search in `pmd/pmd` for `ConcurrentModificationException`,
+`IncorporationAction`, `CheckBound`) found no report of this crash. Text to file at
+https://github.com/pmd/pmd/issues/new/choose (not filed by this repository's tooling):
+
+----
+[java] ConcurrentModificationException while inferring a generic call with F-bounded, intersection-bounded type parameters
+
+Affects PMD 7.19.0 and 7.28.0 (checked with the 7.28.0 CLI, Java 25 source level).
+Running any rule on the class above ends with
+"ContextedRuntimeException: java.util.ConcurrentModificationException" while resolving the type of the call
+`find(Names.class)` (inference: IncorporationAction.CheckBound). The same call with explicit type arguments is analysed;
+without "& Serializable" or without "? super" it is analysed too.
+----
+
+The guard test `PmdInferenceDefectGuardTest` in `plugins-check` runs `pmdMain` with the catalog PMD version on exactly this
+construct and fails the day PMD stops throwing; delete that test and this section then, together with the explicit type
+arguments in the consumers.
+
+Re-check on every PMD bump:
+
+[%autowidth]
+|===
+|Date |PMD version |Result
+
+|2026-10-22
+|7.19.0
+|Still crashes on the three framework test files that carry the exclusion (spring-cache `SpringEntityCacheTest`, spring-data-projection `ProjectionPlanTest`, spring-web-mvc-hateoas `LinkContributionRegistryTest`), with the exclusion lifted by an init script.
+
+|2026-10-22
+|7.28.0
+|Same three files, same exception.
+
+|2026-10-23
+|7.28.0 (still the latest on Maven Central)
+|Trigger found and reduced to the JDK-only reproducer above. The three files analyse cleanly once the generic calls carry explicit type arguments (checked with the 7.28.0 CLI against the framework's compiled classes), so the `pmdTest` exclusions can go.
+|===
 
 === Running
 
@@ -195,7 +366,7 @@ Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.check.spotbugs`
 spotbugsConfig {
     ignoreFailures = false
     showStackTraces = true
-    showProgress = true
+    showProgress = false
     effort = "MAX"
     reportLevel = "LOW"
     excludeFilterFile = "config/spotbugs/exclude-filter.xml"
@@ -209,7 +380,7 @@ spotbugsConfig {
 ----
 spotbugs.ignoreFailures=false
 spotbugs.showStackTraces=true
-spotbugs.showProgress=true
+spotbugs.showProgress=false
 spotbugs.effort=MAX
 spotbugs.reportLevel=LOW
 spotbugs.excludeFilterFile=config/spotbugs/exclude-filter.xml
@@ -284,6 +455,30 @@ formatJava.importSpecialImportsRegex=^(javax|jakarta)\.
 company=Your Company Name
 ----
 
+=== Javadoc Snippets
+
+The Eclipse formatter reads the body of every Javadoc `{@snippet}` as Java. Two formatter steps
+correct what that breaks:
+
+* The escaped `@` Eclipse writes inside a snippet (`&#64;Override`) is turned back into `@`.
+* A snippet that is not Java declares its language — `{@snippet lang=properties :`, `lang=yaml`,
+  `lang=shell` — and its body is shielded from the formatter. Without that, a properties line such as
+  `paths = /api/auth/**` opens a Java comment at `/**`, and the formatter rewrites the rest of the file
+  as comment text. The `lang` attribute keeps its compact `lang=properties` spelling.
+
+Snippet bodies are otherwise filled like paragraph text, so start the body with a blank ` *` line, as
+the framework's Javadoc does:
+
+[source,java]
+----
+/**
+ * {@snippet lang=properties :
+ *
+ * ultima-nexus.rate-limit.routes.auth.paths = /api/auth/**
+ * }
+ */
+----
+
 === License Headers
 
 The format-java plugin enforces license headers at the top of every Java file.
@@ -323,7 +518,8 @@ This ensures `spotlessApply` and Checkstyle agree on import order.
 
 == Gradle Formatting (Spotless)
 
-Formats `*.gradle.kts` and `*.kt` files using ktfmt.
+Formats a project's `*.gradle.kts` files using ktfmt. The root variant also formats the `*.kt` sources of the
+build's own convention plugins.
 
 Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.check.format-gradle`
 
@@ -349,6 +545,52 @@ formatGradleRoot {
     kotlinTarget = "gradle/plugins/src/main/**/*.kt"
 }
 ----
+
+== Kotlin Formatting (Spotless)
+
+Formats every `*.kt` file under `src/` -- each source set of a Kotlin Multiplatform or Kotlin JVM module, tests
+included -- with ktfmt in its kotlinlang style at 120 columns, the style the Gradle scripts follow, and starts each
+file with the same licence header as the Java sources (the header the quality-config artifact ships, naming the
+`company` property).
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.check.format-kotlin`
+
+`spotlessCheck` joins `qualityFast`, `qualityCheck` and `qualityGate`, and `spotlessApply` joins `qualityFix`, as for Java.
+
+[source,kotlin]
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.kotlin-multiplatform")
+    id("dev.daymor.ultimanexus.jvm.gradle.check.format-kotlin")
+}
+----
+
+The licence header is, in order of precedence, the project's own text, the contents of the project's own file,
+or the header the quality-config artifact ships naming the `company` property — the one Java sources carry. A
+project whose Kotlin sources carry no licence header turns it off, and the formatter then neither adds nor checks
+one:
+
+[source,kotlin]
+----
+formatKotlinConfig {
+    licenseHeaderFile = "config/license-header.txt"
+    licenseHeaderText = "/* Copyright (C) \$YEAR Company */"
+    licenseHeader = false
+}
+----
+
+[source,properties]
+----
+formatKotlin.licenseHeaderFile = config/license-header.txt
+formatKotlin.licenseHeaderText = /* Copyright (C) $YEAR Company */
+formatKotlin.licenseHeader = false
+----
+
+`bundle.ultima-nexus-multiplatform` applies this plugin itself, so a module on that bundle needs no separate
+line. A generated multiplatform client is safe alongside it: the bundle compiles the
+regenerated client from the generating application's build directory, never from `src/`, so the formatter never
+sees — or rewrites — regenerated sources. What does land in `src/` is scaffolded once and is the user's code from
+then on, which the formatter formats like any other.
 
 == Dependency Analysis
 
@@ -400,7 +642,7 @@ Shared base configuration for all Spotless-based formatting plugins.
 
 Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.check.spotless-base`
 
-This plugin is applied automatically by `format-java` and `format-gradle`.
+This plugin is applied automatically by `format-java`, `format-kotlin` and `format-gradle`.
 You do not need to apply it directly.
 
 == Properties Reference
@@ -455,9 +697,9 @@ You do not need to apply it directly.
 |Show stack traces in SpotBugs output
 
 |`spotbugs.showProgress`
-|`true`
+|`false`
 |`spotbugs`
-|Show analysis progress
+|Print per-class analysis progress to stdout (ignores Gradle's log level)
 
 |`spotbugs.effort`
 |`MAX`
@@ -493,6 +735,21 @@ You do not need to apply it directly.
 |_(none)_
 |`format-java`
 |Inline license header text (takes precedence over file)
+
+|`formatKotlin.licenseHeader`
+|`true`
+|`format-kotlin`
+|Whether Kotlin sources carry a licence header at all
+
+|`formatKotlin.licenseHeaderFile`
+|_(auto-resolved)_
+|`format-kotlin`
+|Path to the Kotlin licence header file
+
+|`formatKotlin.licenseHeaderText`
+|_(none)_
+|`format-kotlin`
+|Inline Kotlin licence header text (takes precedence over file)
 
 |`formatJava.importSamePackageDepth`
 |`3`

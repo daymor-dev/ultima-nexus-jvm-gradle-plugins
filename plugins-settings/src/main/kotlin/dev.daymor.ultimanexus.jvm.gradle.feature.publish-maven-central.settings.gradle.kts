@@ -16,6 +16,8 @@
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.settings.ProjectLifecycleActions
+import dev.daymor.ultimanexus.jvm.gradle.settings.RegisterCentralBundles
 import nmcp.NmcpSettings
 
 /**
@@ -41,8 +43,16 @@ import nmcp.NmcpSettings
  * MAVENCENTRALPASSWORD=<your-token-password>
  * ```
  *
- * Publish command:
+ * The upload waits for a manual release in the Portal (publishingType USER_MANAGED); set the Gradle property
+ * mavenCentralPublishingType=AUTOMATIC to release as soon as validation passes.
+ *
+ * Publish command (one bundle, at most 1 GB; larger builds fail early with a pointer to the task below):
  *   ./gradlew publishAggregationToCentralPortal
+ *
+ * Large builds (Maven Central accepts at most 1 GB per bundle): `./gradlew centralBundles` splits the publications
+ * into bundles of at most 900 MB (Gradle property centralBundleMaxMegabytes, at most 1000), in dependency order, in
+ * build/central-bundles (central-bundle-<i>-of-<n>.zip, central-bundles.txt and upload-central-bundles.sh, which
+ * uploads them in order and waits for each to be VALIDATED).
  */
 plugins {
     id("com.gradleup.nmcp.settings")
@@ -50,24 +60,23 @@ plugins {
 
 dependencyResolutionManagement.repositories.mavenCentral()
 
-val mavenCentralUsername = providers.gradleProperty(PropertyKeys.Publish.MAVEN_CENTRAL_USERNAME).orNull
-    ?: System.getenv("MAVENCENTRALUSERNAME")
-    ?: ""
-val mavenCentralPassword = providers.gradleProperty(PropertyKeys.Publish.MAVEN_CENTRAL_PASSWORD).orNull
-    ?: System.getenv("MAVENCENTRALPASSWORD")
-    ?: ""
+fun credential(property: String, environment: String): String? =
+    providers.gradleProperty(property).orElse(providers.environmentVariable(environment)).orNull
 
 extensions.configure<NmcpSettings>("nmcpSettings") {
     centralPortal {
-        username = mavenCentralUsername
-        password = mavenCentralPassword
-        publishingType = "AUTOMATIC"
+        username = credential(PropertyKeys.Publish.MAVEN_CENTRAL_USERNAME, "MAVENCENTRALUSERNAME")
+        password = credential(PropertyKeys.Publish.MAVEN_CENTRAL_PASSWORD, "MAVENCENTRALPASSWORD")
+        publishingType = providers.gradleProperty(PropertyKeys.Publish.PUBLISHING_TYPE).getOrElse("USER_MANAGED")
     }
 }
 
-gradle.afterProject {
-    tasks.matching {
-        it.name.startsWith("publishAllPublicationsTo") ||
-            it.name == "publishAggregationToCentralSnapshots"
-    }.configureEach { group = Defaults.TaskGroup.PUBLISHING_OTHER }
-}
+gradle.lifecycle.afterProject(
+    ProjectLifecycleActions.GroupTasks(
+        prefixes = listOf("publishAllPublicationsTo"),
+        names = listOf("publishAggregationToCentralSnapshots"),
+        group = Defaults.TaskGroup.PUBLISHING_OTHER
+    )
+)
+
+gradle.lifecycle.afterProject(RegisterCentralBundles())

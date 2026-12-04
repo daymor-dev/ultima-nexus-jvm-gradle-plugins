@@ -24,7 +24,7 @@
  *   - dev.daymor.ultimanexus.jvm.gradle.base.lifecycle
  *   - dev.daymor.ultimanexus.jvm.gradle.base.identity
  *   - dev.daymor.ultimanexus.jvm.gradle.base.dependency-rules
- *   - dev.daymor.ultimanexus.jvm.gradle.feature.publish
+ *   - dev.daymor.ultimanexus.jvm.gradle.feature.publish-java
  *
  * Usage:
  * ```kotlin
@@ -45,5 +45,5 @@ plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.base.lifecycle")
     id("dev.daymor.ultimanexus.jvm.gradle.base.identity")
     id("dev.daymor.ultimanexus.jvm.gradle.base.dependency-rules")
-    id("dev.daymor.ultimanexus.jvm.gradle.feature.publish")
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.publish-java")
 }

@@ -20,7 +20,16 @@
  * This plugin applies dependency-analysis-gradle-plugin to the root project
  * and configures it to fail the build on any dependency issues.
  *
- * Global exclusions (from useJUnitJupiter() in Gradle's test suite DSL).
+ * Global exclusions: the JUnit artefacts useJUnitJupiter() adds in Gradle's test suite DSL, and the
+ * Spring Boot configuration processor, which claims @Configuration without generating anything for it.
+ *
+ * Source sets: analysis covers `main` and `test` only. Every other source set a subproject declares
+ * (integration, functional, performance, ahead-of-time and so on) is ignored, because analysing each one's
+ * classpath is the slowest part of the gate and its advice is rarely acted on. Opt more source sets in with
+ * `dependencyAnalysis.includeSourceSets=integrationTest,functionalTest` in gradle.properties. The ignore is
+ * declared by the per-project `check.dependencies` plugin in each project's own `dependencyAnalysis` extension
+ * (this root plugin touches no subproject, as Isolated Projects requires); a subproject that applies the
+ * analysis plugin without `check.dependencies` analyses all its source sets.
  *
  * For subproject dependency analysis with lifecycle task integration,
  * use the dependencies plugin instead.
@@ -42,7 +51,9 @@ dependencyAnalysis {
                 exclude("org.junit.jupiter:junit-jupiter-params")
                 exclude("org.junit.platform:junit-platform-commons")
                 exclude("org.opentest4j:opentest4j")
+                exclude("org.springframework.boot:spring-boot-configuration-processor")
             }
         }
     }
 }
+

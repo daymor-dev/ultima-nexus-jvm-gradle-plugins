@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import java.util.zip.ZipFile
 
 class PluginSmokeTest {
 
@@ -94,6 +95,79 @@ class PluginSmokeTest {
             val result = fixture().help()
 
             assertThat(result.taskSucceeded(":help")).isTrue()
+        }
+    }
+
+    @Nested
+    inner class PublishJavaJars {
+
+        private fun project(vararg sources: Pair<String, String>) {
+            val fixture = fixture()
+                .withSettings("rootProject.name = \"jars\"")
+                .withProperties("groupId" to "com.example.test")
+                .withBuildScript(
+                    """
+                    plugins {
+                        `java-library`
+                        id("${PluginIds.Feature.PUBLISH_JAVA}")
+                    }
+                    """.trimIndent()
+                )
+            sources.forEach { (path, content) -> fixture.withSourceFile(path, content) }
+        }
+
+        private fun entries(classifier: String): Set<String> {
+            val jar = File(tempDir, "build/libs").listFiles { f -> f.name.endsWith("-$classifier.jar") }!!.single()
+            return ZipFile(jar).use { zip -> zip.entries().asSequence().map { it.name }.toSet() }
+        }
+
+        @Test
+        fun `a module without sources gets a placeholder in the sources and javadoc jars`() {
+            project()
+
+            val result = fixture().build("sourcesJar", "javadocJar")
+
+            assertThat(result.taskSucceeded(":javadocJar")).isTrue()
+            assertThat(entries("javadoc")).contains("README.txt")
+            assertThat(entries("sources")).contains("README.txt")
+        }
+
+        @Test
+        fun `a module whose only source is a package-info gets the javadoc placeholder`() {
+            project("src/main/java/example/package-info.java" to "/** Documents the package. */\npackage example;\n")
+
+            val result = fixture().build("sourcesJar", "javadocJar")
+
+            assertThat(result.taskSucceeded(":javadocJar")).isTrue()
+            assertThat(result.task(":javadoc")?.outcome?.name).isEqualTo("SKIPPED")
+            assertThat(entries("javadoc")).contains("README.txt")
+            assertThat(entries("sources")).contains("example/package-info.java")
+        }
+
+        @Test
+        fun `a module with sources runs javadoc and has no placeholder`() {
+            project(
+                "src/main/java/example/Greeter.java" to
+                    "package example;\n/** Greets. */\npublic class Greeter {\n/** Says hello. */\npublic String hello() { return \"hi\"; }\n}\n"
+            )
+
+            val result = fixture().build("sourcesJar", "javadocJar")
+
+            assertThat(result.taskSucceeded(":javadoc")).isTrue()
+            assertThat(entries("javadoc")).contains("index.html").doesNotContain("README.txt")
+            assertThat(entries("sources")).contains("example/Greeter.java").doesNotContain("README.txt")
+        }
+
+        @Test
+        fun `a javadoc error stays an error`() {
+            project(
+                "src/main/java/example/Broken.java" to
+                    "package example;\n/** See {@link Missing}. */\npublic class Broken {}\n"
+            )
+
+            val result = fixture().buildAndFail("javadocJar")
+
+            assertThat(result.output).contains("javadoc")
         }
     }
 

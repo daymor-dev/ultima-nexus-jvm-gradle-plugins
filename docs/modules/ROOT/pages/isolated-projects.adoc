@@ -1,0 +1,146 @@
+= Isolated Projects
+:toc: left
+:toclevels: 3
+
+Gradle's https://docs.gradle.org/current/userguide/isolated_projects.html[Isolated Projects] (incubating since Gradle 9.7, off by default, `org.gradle.unsafe.isolated-projects=true`) configures every project on its own, in parallel and cacheable, which requires that a project never reads or changes another project's model.
+It builds on the configuration cache, which these plugins already support.
+Nothing here changes a build that does not enable it.
+
+Every statement under "Supported" is covered by a TestKit test that runs a multi-project build with `-Dorg.gradle.unsafe.isolated-projects=true --configuration-cache` and fails on any reported violation (`IsolatedProjects*Test`, built on `GradleProjectFixture.isolatedProjectsRunner`).
+Sources checked: the Gradle 9.8 Isolated Projects guide and the `IsolatedProject` API (`name`, `path`, `buildTreePath`, `projectDirectory`, `rootProject`; nothing that reaches a sibling project), the 9.8.0 release notes, and the upstream trackers named below (all read on 2026-10-22).
+
+== Supported
+
+[cols="2,3"]
+|===
+|Plugin |How
+
+|`feature.composite-build`, `bundle.ultima-nexus-jvm-complete`, `feature.publish-maven-central`, `feature.project-structure` (settings)
+|Per-project callbacks are `gradle.lifecycle.beforeProject/afterProject` with serialisable actions over plain data (`ProjectLifecycleActions`). The root project is recognised by its own path. The complete bundle is tested whole and alone (`IsolatedProjectsCompleteBundleTest`, the real plugin applied from a consumer settings file, with a root, a platform and an application project). It lives in the miscellaneous module, next to the project bundles it applies per project by id, and that module depends on the settings module: applying the bundle puts both on the settings class path, which a lifecycle callback needs because `pluginManager.apply(id)` only sees plugins already on the class path, and only builds that choose the complete bundle get the project bundles' plugins there. It applies the settings bundle in its script body rather than in a `plugins { }` block, because Gradle generates the accessors of a precompiled script plugin by applying that block to a dummy settings object, where the nested plugins of a precompiled plugin that comes from a dependency jar are not resolvable ("Plugin with id ... not found", the failure of the first attempt to move the bundle; see the Gradle forum thread https://discuss.gradle.org/t/problems-using-other-pre-compiled-script-plugins-in-a-precompiled-convention-plugin/49401[problems using other precompiled script plugins in a precompiled convention plugin]).
+
+|Project layout
+|The project-structure plugin publishes the exact included projects and their directories to every project as the extra property `ultimaNexus.projectLayout`. Plugins that need to know whether another project exists, or where it is (`base.dependency-rules`, the `application` bundle's `multiplatform.clientProject`, the aggregating plugins), read that instead of `rootProject.findProject(...)` or `project(path).projectDir`. A build whose settings do not use the plugin falls back to the same directory scan.
+
+|`check.dependencies.root` and `check.dependencies`
+|The root plugin no longer iterates `subprojects`. The per-project plugin ignores the source sets other than `main` and `test` (unless listed in `dependencyAnalysis.includeSourceSets`) in the project's own `dependencyAnalysis.issues` block. A subproject that applies the dependency analysis plugin without `check.dependencies` analyses all of its source sets.
+
+|`check.quality-export`
+|Every Java project publishes its JSON fragment through the outgoing configuration `qualityToolsFragmentsElements`; the root project resolves the fragments of the included projects through a lenient view and merges them. Apply the plugin to the root project too (the `gradle-project-root` bundle does).
+
+|`check.checkstyle`, `check.pmd`
+|Configuration files are resolved against the root project directory without calling `rootProject.file`. `gradle.startParameter.taskNames` is read as the guide allows (immutable build data).
+
+|`feature.publish`, `feature.publish-multiplatform`
+|Signing is optional for the signing tasks and the upload tasks check the key before they run (`RemotePublishSigning`), instead of deciding from `gradle.taskGraph`. A remote publish without a key fails before uploading; `publishToMavenLocal` needs no key; with no key no signatory is configured, so the signing tasks are skipped.
+
+|`feature.compile-java`, `feature.error-prone`
+|Per-project only. Error Prone and NullAway are plain dependencies of the project's own `errorprone` configuration and compiler arguments; `IsolatedProjectsErrorProneTest` runs a two-project build with the option on, stores and reuses the configuration cache entry, and checks that a NullAway failure is a compile failure rather than a configuration problem.
+
+|`feature.aggregation`, `report.code-coverage` (root)
+|The root requests every included project (from the project layout) as a JVM candidate and lets Gradle's variant-aware resolution decide which ones join, never reading another project's model (see below).
+|===
+
+=== Which projects the aggregation joins
+
+Gradle gives a project no way to ask a sibling whether it applies the Java plugin (the `IsolatedProject` view has no plugin or extension access), and a project dependency on a module without a JVM variant (a docs-only module) fails variant selection in the aggregate report.
+A registry that each project writes to from its own plugin application cannot answer it soundly either: with Isolated Projects the configuration of a project can be loaded from the cache while the root is configured afresh, so such a registry would miss the cached projects.
+The aggregation plugin therefore lets Gradle's own variant-aware dependency resolution decide, which is the mechanism the Isolated Projects guide prescribes ("express cross-project needs as dependencies between projects, not direct access"): every included project (from the project layout) is requested as a candidate through a resolvable configuration with the attributes of a JVM runtime library (`aggregationJvmCandidates`).
+A project that offers such a variant resolves and joins `internal`; one that does not stays out.
+`internal` receives them lazily, when the aggregate is resolved, and only the resolution result is read, so no task of another project runs and nothing of another project's model is read.
+No source-directory guess and no include or exclude property remains: a Java, Kotlin/JVM or Spring Boot module joins however it applies its plugins, with or without sources; a docs module never joins.
+`IsolatedProjectsAggregationTest` proves it (including that a project joins when it starts applying the Java plugin), and on the real framework (529 included projects, checked on 2026-10-23 with `:dependencies --configuration aggregateCodeCoverageReportResults`) the aggregate holds 526: every project the previous `subprojects` loop added except the three that offer no JVM runtime variant, `:antora-ui-ultima-nexus` and `:docs` (documentation modules) and `:example-spring-multiplatform-android` (an Android application, whose variants are Android ones and carry no JaCoCo class directories to aggregate).
+
+== Limits that come from other plugins, and what to do
+
+[cols="2,3,3"]
+|===
+|Plugin |Limit |What you do
+
+|Spring Boot Gradle plugin (`BootJar`, 4.1.1)
+|Creating the `bootJar` task reads `Project.group` of every project, which Isolated Projects rejects. Upstream: https://github.com/spring-projects/spring-boot/issues/43755[spring-boot#43755], blocked on https://github.com/gradle/gradle/issues/31973[gradle#31973]; still failing on Boot 4.1.1 and 4.2.0-M2 (comments of 2026-09-26 and 2026-10-08). Our plugins add nothing to it.
+|Run the invocations that build or list a boot jar (`bootJar`, `build`, `tasks`) without `-Dorg.gradle.unsafe.isolated-projects`; configuration and every other task of a project without Vaadin are fine. `IsolatedProjectsSpringBootTest` fails the day upstream is fixed.
+
+|Vaadin Gradle plugin (`com.vaadin` 25.3.0) together with the Spring Boot Gradle plugin (`feature.vaadin-frontend`, `feature.spring-vaadin-frontend`, `bundle.ultima-nexus-frontend-vaadin`)
+|The Vaadin plugin reacts to the Spring Boot plugin by creating `bootJar` eagerly, while the project is configured, so the `BootJar` defect above is hit at configuration: in a multi-project build every project that applies both fails under the flag whatever task is requested, even `:app:help`. Found by the framework build, where it covers every project with a Vaadin frontend and the jOOQ plus frontend bundle. Our plugins add nothing to it (a Vaadin project without the Spring Boot plugin configures cleanly, `IsolatedProjectsFrontendTest`). The same upstream issue, https://github.com/spring-projects/spring-boot/issues/43755[spring-boot#43755], applies.
+|Do not enable Isolated Projects for a build that has such a project, or exclude the project (see below). `IsolatedProjectsFrontendTest` pins the failure with a Spring Boot plus Vaadin project and fails the day it is fixed, which is the signal to drop the entry.
+
+|Kotlin Gradle plugin 2.4.20 and later, Wasm target (`kotlin("multiplatform")` with a `wasmJs` target: `feature.kotlin-multiplatform` with its default targets, `feature.kotlin-wasm-web`)
+|`WasmNpmResolverPlugin` reads `rootProject.plugins` from every multiplatform module, which Isolated Projects rejects, so every project with a `wasmJs` target fails at configuration. Upstream: https://youtrack.jetbrains.com/issue/KT-80311[KT-80311], https://youtrack.jetbrains.com/issue/KT-89478[KT-89478], https://youtrack.jetbrains.com/issue/KT-89517[KT-89517] and the pull request https://github.com/JetBrains/kotlin/pull/9171[JetBrains/kotlin#9171] (all read on 2026-10-23). A multiplatform module without a `wasmJs` target is fine.
+|Declare the module's `ultimaNexusJvm.multiplatform.targets` without `wasmJs`, or run the build without the flag. `IsolatedProjectsKotlinWasmTest` pins the failure and fails the day a Kotlin release fixes it (its message then says to delete the guard and declare compatibility).
+
+|Unqualified tasks and the configuration cache store (any plugin)
+|Not a plugin defect, but how Gradle behaves: an unqualified task name (`help`, `tasks`, `build`) selects the task in every project, and storing a configuration cache entry configures every project. One project that violates Isolated Projects (the three rows above, a Flyway project, ...) therefore fails every such invocation of the whole build, including `help`, even though the other projects are fine. Found by the framework build.
+|Qualify the task (`:app:help`, `:lib:compileJava`): only the projects it names, and what they need, are configured. A project that cannot yet support the flag stays out of the build for an Isolated Projects run (a settings-level exclusion, the framework's `scripts/isolated-projects.sh` does this), and the run covers the rest.
+
+|CycloneDX (`org.cyclonedx.bom`, 3.5.1 is the latest)
+|Its aggregate task reads every subproject's configurations from the root project. Upstream: https://github.com/CycloneDX/cyclonedx-gradle-plugin/issues/847[cyclonedx-gradle-plugin#847], https://github.com/CycloneDX/cyclonedx-gradle-plugin/issues/848[#848] (explicit aggregator model, draft PR #863).
+|`report.sbom` skips the plugin on the root project when Isolated Projects is on; subprojects keep their own SBOM. `IsolatedProjectsSbomTest` fails the day upstream is fixed, which is the signal to drop the guard.
+
+|Spotless
+|Partial support since 8.3.0; `predeclareDeps` is not supported with Isolated Projects.
+|The check bundle (Spotless included) configures cleanly in the tests; do not enable `predeclareDeps`.
+
+|Dependency analysis, SpotBugs, Checkstyle, PMD
+|None found: the whole check bundle configures a Java project under Isolated Projects in `IsolatedProjectsCheckTest`.
+|Nothing.
+
+|Develocity, foojay resolver, nmcp, git hooks (settings plugins)
+|Configure cleanly in the complete-bundle test and the Maven Central test.
+|Nothing.
+|===
+
+== Third-party plugins our bundles apply, verified one by one
+
+Each row is a TestKit test (`IsolatedProjects*Test` in the module that applies the plugin) that applies our plugin to a minimal project, lists every task (`tasks --all`, which creates them all) with `-Dorg.gradle.unsafe.isolated-projects=true --configuration-cache` and fails on any violation. Verified on 2026-10-22 with Gradle 9.8.0.
+
+[cols="2,2,3"]
+|===
+|Third-party plugin (our plugin)|Status|What the consumer sees
+
+|Node Gradle plugin and Antora (`feature.antora`, `feature.antora-ui`, `bundle.documentation`)
+|works
+|Nothing.
+
+|Kotlin Gradle plugin (`feature.kotlin-multiplatform`, `feature.kotlin-wasm-web`)
+|works with the Kotlin plugin our plugins compile against (2.4.0) and for targets other than `wasmJs`; violates upstream with a `wasmJs` target on 2.4.20 and later (checked on 2.4.20, 2.4.21 and 2.5.0-Beta2 on 2026-10-23)
+|See the Kotlin row of "Limits that come from other plugins": a multi-project build with a `wasmJs` module fails at configuration.
+
+|jOOQ code generation (`feature.jooq-codegen`), Liquibase (`feature.liquibase`), our migration lock
+|works
+|Nothing.
+
+|Protobuf (`feature.protobuf-codegen`)
+|works
+|Nothing.
+
+|GraalVM native build tools (`feature.graalvm-native`)
+|works
+|Nothing.
+
+|Vaadin and our HTMX/translation plugins (`feature.vaadin-frontend`, `feature.htmx-frontend`, `feature.translation-check`)
+|works, except together with the Spring Boot Gradle plugin in a multi-project build (violates upstream)
+|Nothing without Spring Boot. With it, see the Vaadin row of "Limits that come from other plugins".
+
+|Flyway Gradle plugin (`feature.flyway`)
+|violates, upstream
+|Applying our plugin and `help` are clean; creating a Flyway task (`tasks --all`, `flywayMigrate`, ...) fails with "Use of 'Project.getProperties()' is not allowed with Isolated Projects" because `AbstractFlywayTask` of the plugin (12.8.1, and the latest 13.11.1, both checked in the bytecode) reads it. The plugin supports no configuration cache either: https://github.com/flyway/flyway/issues/4107[flyway#4107] (open on 2026-10-22). Run Flyway invocations without the flag. `IsolatedProjectsPersistenceTest` fails the day upstream is fixed, which is the signal to move the plugin to the supported list.
+
+|Compose Multiplatform desktop and the Android Gradle plugin (`feature.compose-desktop`, `feature.android-application`)
+|works (checked by hand, not declared)
+|Nothing. They need the Compose compiler plugin, the Android Gradle plugin from Google's repository and an Android SDK, which a TestKit project cannot supply offline, so there is no automated test. On 2026-10-23 a minimal project per plugin (published build of these plugins, Kotlin 2.4.0, AGP 9.3.2, `tasks --all` with `-Dorg.gradle.unsafe.isolated-projects=true --configuration-cache`) configured and stored the configuration cache entry without a problem. They are therefore not in the declared-compatible list until a test covers them.
+|===
+
+== Declared on the Gradle Plugin Portal
+
+plugin-publish 2.2.1 (current on 2026-10-22; the compatibility declaration needs 2.1 or later and publishing without one is deprecated, https://plugins.gradle.org/docs/publish-plugin) writes the declaration into each plugin descriptor.
+The `gradle-plugin-publish` convention reads, per module, `isolatedProjects.compatiblePlugins` (the plugins with a passing Isolated Projects test above; every other plugin is declared unsupported, which Gradle documents as without negative consequence) and `configurationCache.incompatiblePlugins` (only `feature.flyway`).
+`IsolatedProjectsDeclarationTest` checks the descriptors.
+
+== Checking your own build
+
+[source,bash]
+----
+./gradlew help -Dorg.gradle.unsafe.isolated-projects=true --configuration-cache
+----
+
+Read Gradle's problems report; each violation names the build script and the other project it touched.

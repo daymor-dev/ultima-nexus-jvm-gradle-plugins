@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.settings.GitHookGuard
 
 /**
  * Settings plugin for Git pre-commit hooks.
@@ -33,6 +35,19 @@
  *
  * The hook runs:
  *   ./gradlew qualityCheck
+ * unless the gradle property `gitHooks.preCommitScript` names a script (relative to the settings
+ * directory), which is then installed as the hook instead — for a build too large to gate whole on
+ * every commit, a script can gate only the projects owning the staged files.
+ *
+ * Optionally, the gradle property `gitHooks.prePushScript` names a script (relative to the settings
+ * directory) that is installed as the pre-push hook, e.g. one running `./gradlew qualityCheck`
+ * before anything leaves the machine. No pre-push hook is installed when it is unset.
+ *
+ * Every hook the plugin generates ends with a marker comment (`GitHookGuard.MARKER`). A hook carrying it
+ * is the plugin's own and is refreshed automatically whenever its content changes (for example a changed
+ * script). An existing hook without the marker (hand-written, or installed by another tool) is never
+ * overwritten: it is first moved to `<hook>.bak` (`<hook>.bak.1`, `<hook>.bak.2`, ... when a backup already
+ * exists, so an older backup is never lost) and a lifecycle message names the backup.
  *
  * Note: The hook is installed when Gradle syncs. If the qualityCheck task
  * fails, the commit is aborted. To bypass temporarily (not recommended):
@@ -42,7 +57,26 @@
  */
 plugins { id("org.danilopianini.gradle-pre-commit-git-hooks") }
 
+val preCommitScript = providers.gradleProperty(PropertyKeys.GitHooks.PRE_COMMIT_SCRIPT).orNull
+val prePushScript = providers.gradleProperty(PropertyKeys.GitHooks.PRE_PUSH_SCRIPT).orNull
+
+val managedHooks = listOfNotNull("pre-commit", prePushScript?.let { "pre-push" })
+
 gitHooks {
-    preCommit { tasks("qualityCheck") }
-    createHooks()
+    preCommit {
+        if (preCommitScript == null) {
+            tasks("qualityCheck")
+        } else {
+            from(settingsDir.resolve(preCommitScript))
+        }
+        appendScript { GitHookGuard.MARKER }
+    }
+    if (prePushScript != null) {
+        hook("pre-push") {
+            from(settingsDir.resolve(prePushScript))
+            appendScript { GitHookGuard.MARKER }
+        }
+    }
+    GitHookGuard.protect(repoRoot.resolve(".git/hooks"), managedHooks) { logger.lifecycle(it) }
+    createHooks(overwriteExisting = true)
 }

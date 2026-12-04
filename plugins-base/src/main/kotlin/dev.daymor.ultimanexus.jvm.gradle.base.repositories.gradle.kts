@@ -28,7 +28,7 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  * Extension configuration (build.gradle.kts):
  *   repositoriesConfig {
  *       includeMavenCentral.set(true)  // default
- *       includeMavenLocal.set(false)   // default
+ *       includeMavenLocal.set(false)   // default; opt-in only, never implied by the version
  *
  *       repository("jitpack") {
  *           url.set("https://jitpack.io")
@@ -64,6 +64,14 @@ interface RepositorySpec {
 interface RepositoriesExtension {
     val includeMavenCentral: Property<Boolean>
     val includeMavenLocal: Property<Boolean>
+
+    /**
+     * Whether to add Google's Maven repository, narrowed to the Android and
+     * androidx groups it is the only publisher of. Defaults to true once a
+     * Kotlin Multiplatform plugin is applied, since an Android or Compose
+     * target cannot resolve without it.
+     */
+    val includeGoogle: Property<Boolean>
     val repositories: NamedDomainObjectContainer<RepositorySpec>
 
     fun repository(name: String, action: Action<RepositorySpec>) {
@@ -80,6 +88,11 @@ repositoriesConfig.includeMavenCentral.convention(
 )
 repositoriesConfig.includeMavenLocal.convention(
     project.findPropertyAsBoolean(PropertyKeys.Repositories.INCLUDE_MAVEN_LOCAL, Defaults.Repositories.INCLUDE_MAVEN_LOCAL)
+)
+
+val needsGoogle = Defaults.Repositories.GOOGLE_REPOSITORY_PLUGINS.any(project.plugins::hasPlugin)
+repositoriesConfig.includeGoogle.convention(
+    project.findPropertyAsBoolean(PropertyKeys.Repositories.INCLUDE_GOOGLE, needsGoogle)
 )
 
 fun getEnvCredential(repoName: String, suffix: String): String? {
@@ -124,6 +137,14 @@ repositories {
 
     if (repositoriesConfig.includeMavenLocal.get()) {
         mavenLocal()
+    }
+
+    if (repositoriesConfig.includeGoogle.get()) {
+        google {
+            content {
+                Defaults.Repositories.GOOGLE_GROUP_PATTERNS.forEach { includeGroupByRegex(it) }
+            }
+        }
     }
 
     repositoriesConfig.repositories.forEach { repoSpec ->

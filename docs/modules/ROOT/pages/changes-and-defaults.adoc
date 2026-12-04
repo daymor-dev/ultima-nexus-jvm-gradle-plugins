@@ -1,0 +1,41 @@
+= Changes and defaults to know about
+:toc: left
+
+== Version 0.9.0
+
+The defaults and breaking changes of the 0.9.0 state of the source.
+It is not meant for production use and development is paused.
+
+[#defaults-to-know-about]
+=== Defaults to know about
+
+These defaults apply as soon as the plugins are applied. Each one can be changed or switched off with the property named here (in `gradle.properties` or with `-P`).
+
+[cols="2,3,3"]
+|===
+|Default |What it does |How to change it
+
+|Test timeouts
+|Every test suite fails a hung test instead of waiting forever: a JUnit Jupiter timeout per test (`test` 2 minutes, `integrationTest` 5, `functionalTest` 10, custom suites 5, `performanceTest` off) and a Gradle task timeout (15, 30, 60 and 30 minutes). A test that ran longer than its suite default now fails with a timeout message.
+|`test.timeout.junit` and `test.timeout.gradle` for all suites, `test.suite.<name>.timeout.junit` and `test.suite.<name>.timeout.gradle` per suite; `off`, `none`, `false` or `0` disables. See xref:test-plugins.adoc#default-timeouts[Default Timeouts].
+
+|JDK toolchain auto-provisioning
+|The settings bundle adds a toolchain download repository, so a build that needs a JDK that is not installed downloads it.
+|`ultimaNexusJvm.toolchain.autoProvision=false` withdraws the repository (for example for an air-gapped CI image); the build then fails with the usual "no matching toolchain" message. See xref:settings-plugins.adoc[Settings].
+
+|JVM recycling for context-booting suites
+|`integrationTest` and `functionalTest` use a fresh JVM every 64 test classes (`forkEvery` 64) and a 3 GB heap, because a suite that boots an application context per class otherwise grows until it thrashes.
+|`test.suite.<name>.forkEvery` (lower it under heap pressure, `0` never recycles) and `test.forkEvery`. See xref:test-plugins.adoc[Test].
+|===
+
+=== Breaking changes
+
+* `qualityGate` no longer applies formatting: it only checks. Run `./gradlew qualityFix` (which runs `spotlessApply`) first, or `./gradlew qualityFix qualityGate`. See xref:check-plugins.adoc[Quality Check].
+* The bundle `dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-jvm-complete` moved from the module `plugins-settings` to `plugins-misc`. Its plugin id is unchanged, so builds that apply it by id are not affected; builds that depended on the Maven module `plugins-settings` for it must depend on `plugins-misc`.
+* The `includeMavenLocal` repository option is opt-in only: a project whose version ends in `-SNAPSHOT` no longer reads the local Maven repository unless `repositories.includeMavenLocal=true` is set. See xref:base-plugins.adoc[Base].
+* The git-hooks settings plugin no longer overwrites a hook it did not install: a hand-written hook is saved as `<hook>.bak` before the generated one is written. See xref:settings-plugins.adoc[Settings].
+
+=== New
+
+* `check.quality-export`: exports the effective quality tool configuration of a build. See xref:export-quality-tools.adoc[Quality Tool Export].
+* The publishing conventions are described in xref:publish-plugins.adoc[Publishing Plugins].

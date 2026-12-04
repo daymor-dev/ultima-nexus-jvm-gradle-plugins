@@ -57,7 +57,7 @@ They can also be set directly via standard Gradle `project.group`, `project.vers
 
 == Lifecycle Plugin
 
-Provides the `qualityCheck` and `qualityGate` lifecycle tasks that all quality plugins register with.
+Provides the `qualityFast`, `qualityCheck`, `qualityGate` and `qualityFix` lifecycle tasks that all quality plugins register with.
 
 Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.base.lifecycle`
 
@@ -71,9 +71,15 @@ Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.base.lifecycle`
 |Runs all quality checks without executing tests.
 Other plugins (Checkstyle, PMD, SpotBugs, dependency analysis) register their tasks as dependencies.
 
+|`qualityFast`
+|Fast subset for the edit loop: formatting check, Checkstyle, PMD and `javac -Werror`. No SpotBugs, dependency analysis or classpath collision detection.
+
 |`qualityGate`
-|Runs auto-formatting (Spotless) first, then runs all quality checks.
+|The full gate: all quality checks, read-only (it no longer runs `spotlessApply`; use `qualityFix`).
 The Gradle `check` task depends on `qualityCheck`.
+
+|`qualityFix`
+|Applies automatic corrections (Spotless formatting).
 |===
 
 === Internal Configuration
@@ -229,7 +235,7 @@ Store them in `~/.gradle/gradle.properties` (user-level) or use environment vari
 |`repositories.includeMavenLocal`
 |`false`
 |`repositories`
-|Include Maven Local repository
+|Include Maven Local repository. Opt-in only: it is never enabled implicitly (not even for a `-SNAPSHOT` version), so a build resolves the same on every machine.
 
 |`repositories.additional`
 |_(empty)_

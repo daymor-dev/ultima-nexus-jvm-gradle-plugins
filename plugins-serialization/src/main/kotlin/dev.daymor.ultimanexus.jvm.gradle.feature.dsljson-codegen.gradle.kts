@@ -15,6 +15,8 @@
  */
 
 
+import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.util.AnnotationDrivenDependencyAdvice
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
@@ -31,6 +33,15 @@ import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNu
  *     one `_<Type>_DslJsonConverter` per annotated type)
  *   - `-Adsljson.generatedmarker=...` to `compileJava`, so the generated converters
  *     carry `@SuppressWarnings({"rawtypes","unchecked"})`
+ *   - `-Adsljson.configuration=...` to `compileJava`, so the processor also emits the
+ *     root configuration class and its `META-INF/services` entry that register the
+ *     generated converters at runtime
+ *
+ * The configuration option is not optional in practice: without it the processor emits the
+ * per-type converters and nothing that registers them, so `DslJson` finds no converter for a
+ * type whose converter was compiled into the same jar and falls back to runtime reflection —
+ * or, when the runtime analyzer is absent, fails outright. The failure surfaces only at the
+ * first serialization, never at build time.
  *
  * The generated marker is why this plugin exists rather than two catalog lines. DSL-JSON emits
  * its converters with raw-type and unchecked calls into its own API; a project compiling with
@@ -61,9 +72,25 @@ val libs: VersionCatalog? = getLibsCatalogOrNull(project)
 
 val dslJsonDep = libs?.let { getLibraryOrNull(it, "dsl-json") } ?: Fallbacks.DSL_JSON
 
+val dslJsonModule = when (dslJsonDep) {
+    is Provider<*> -> (dslJsonDep.get() as MinimalExternalModuleDependency).module.toString()
+    else -> Fallbacks.moduleOf(dslJsonDep.toString())
+}
+
+val DSL_JSON_CONFIGURATION_CLASS = "dsl_json_ExternalSerialization"
+
 dependencies {
     implementation(dslJsonDep)
     annotationProcessor(dslJsonDep)
+}
+
+plugins.withId(PluginIds.Check.DEPENDENCIES) {
+    AnnotationDrivenDependencyAdvice.apply(
+        extensions.findByName("dependencyAnalysis"),
+        emptyList(),
+        emptyList(),
+        listOf(dslJsonModule),
+    )
 }
 
 tasks.named<JavaCompile>("compileJava") {
@@ -71,4 +98,8 @@ tasks.named<JavaCompile>("compileJava") {
         "-Adsljson.generatedmarker=@javax.annotation.processing.Generated(\"dsl_json\") " +
             "@SuppressWarnings({\"rawtypes\",\"unchecked\"})"
     )
+    options.compilerArgs.add("-Adsljson.configuration=$DSL_JSON_CONFIGURATION_CLASS")
+    options.compilerArgs.replaceAll { arg ->
+        if (arg.startsWith("-Xlint:")) arg + ",-rawtypes" else arg
+    }
 }

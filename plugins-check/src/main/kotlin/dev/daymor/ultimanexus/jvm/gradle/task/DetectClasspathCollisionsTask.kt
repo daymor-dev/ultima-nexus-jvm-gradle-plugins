@@ -22,11 +22,13 @@ import java.util.zip.ZipFile
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputFile
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.TaskAction
-import org.gradle.work.DisableCachingByDefault
 
 /**
  * Fails the build when two or more jars on the classpath contribute the
@@ -41,13 +43,20 @@ import org.gradle.work.DisableCachingByDefault
  * names across jars, suppresses duplicates whose bytes are
  * byte-for-byte identical, and skips class names matching the
  * configured exclusion patterns.
+ *
+ * A passing run writes a small report to [report]; because the classpath and the exclusions are
+ * declared inputs, the task is up-to-date (and cacheable) while the classpath is unchanged. A
+ * failing run writes nothing, so it is always re-run until the collision is fixed.
  */
-@DisableCachingByDefault(because = "Cheap classpath scan; output is pass/fail only")
+@CacheableTask
 abstract class DetectClasspathCollisionsTask : DefaultTask() {
 
     @get:Classpath abstract val classpath: ConfigurableFileCollection
 
     @get:Input abstract val resourceExclusions: ListProperty<String>
+
+    /** Plain-text summary written when no collision was found; the task's declared output. */
+    @get:OutputFile abstract val report: RegularFileProperty
 
     @TaskAction
     fun detect() {
@@ -73,6 +82,9 @@ abstract class DetectClasspathCollisionsTask : DefaultTask() {
                     report
             )
         }
+        val reportFile = report.get().asFile
+        reportFile.parentFile.mkdirs()
+        reportFile.writeText("No classpath collisions across ${jars.size} jar(s).\n")
         logger.lifecycle("No classpath collisions across ${jars.size} jar(s).")
     }
 

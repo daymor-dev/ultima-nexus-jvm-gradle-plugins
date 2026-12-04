@@ -27,6 +27,9 @@ dependencies {
     implementation(libs.ultima.nexus.jvm.lombok)
     implementation(libs.ultima.nexus.jvm.mapper)
     implementation(libs.ultima.nexus.jvm.serialization)
+    implementation(libs.ultima.nexus.jvm.persistence)
+    implementation(libs.ultima.nexus.jvm.integration)
+    implementation(libs.ultima.nexus.jvm.settings)
 }
 
 testing.suites.named<JvmTestSuite>("test") {

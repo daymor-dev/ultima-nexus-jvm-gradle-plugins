@@ -15,7 +15,12 @@
  */
 
 import com.autonomousapps.tasks.ProjectHealthTask
+import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.task.DetectClasspathCollisionsTask
+import dev.daymor.ultimanexus.jvm.gradle.util.AnnotationDrivenDependencyAdvice
+import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.QualitySourceSets
+import org.gradle.api.tasks.SourceSetContainer
 
 /**
  * Convention plugin for dependency analysis in subprojects.
@@ -35,12 +40,27 @@ plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.base.lifecycle")
 }
 
+val includedSourceSets: Set<String> =
+    QualitySourceSets.parseList(findPropertyOrNull(PropertyKeys.DependencyAnalysis.INCLUDE_SOURCE_SETS))
+
+extensions.getByType<SourceSetContainer>().configureEach {
+    val sourceSetName = name
+    if (QualitySourceSets.dependencyAnalysisIgnored(listOf(sourceSetName), includedSourceSets).isNotEmpty()) {
+        AnnotationDrivenDependencyAdvice.ignoreSourceSet(
+            project.extensions.findByName("dependencyAnalysis"),
+            project.path,
+            sourceSetName
+        )
+    }
+}
+
 val detectClasspathCollisions =
     tasks.register<DetectClasspathCollisionsTask>("detectClasspathCollisions") {
         group = "verification"
         description = "Fails the build when two jars provide the same class with differing bytes."
         classpath.from(configurations.named("runtimeClasspath"))
         resourceExclusions.convention(emptyList())
+        report.convention(layout.buildDirectory.file("reports/classpath-collisions/report.txt"))
     }
 
 tasks {

@@ -72,11 +72,31 @@ class DetectClasspathCollisionsTaskTest {
         runTask(a, b, exclusions = listOf(".*Skipped\\.class"))
     }
 
+    @Test
+    fun `writes the declared report when no collision is found`() {
+        val a = jar("a.jar", mapOf("com/example/Same.class" to "same"))
+
+        runTask(a)
+
+        assertThat(File(tempDir, "build/report.txt")).exists().content().contains("No classpath collisions")
+    }
+
+    @Test
+    fun `writes no report when a collision is found so the task stays out of date`() {
+        val a = jar("a.jar", mapOf("com/example/Dup.class" to "one"))
+        val b = jar("b.jar", mapOf("com/example/Dup.class" to "two"))
+
+        assertThatThrownBy { runTask(a, b) }.isInstanceOf(GradleException::class.java)
+
+        assertThat(File(tempDir, "build/report.txt")).doesNotExist()
+    }
+
     private fun runTask(vararg jars: File, exclusions: List<String> = emptyList()) {
         val project = ProjectBuilder.builder().withProjectDir(tempDir).build()
         val task = project.tasks.register("detect", DetectClasspathCollisionsTask::class.java).get()
         task.classpath.setFrom(*jars)
         task.resourceExclusions.set(exclusions)
+        task.report.set(File(tempDir, "build/report.txt"))
         task.detect()
     }
 

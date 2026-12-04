@@ -26,6 +26,7 @@ dependencies {
     implementation(libs.ultima.nexus.jvm.test)
     implementation(libs.ultima.nexus.jvm.report)
     implementation(libs.ultima.nexus.jvm.publish)
+    implementation(libs.gradle.errorprone.plugin)
 }
 
 testing.suites.named<JvmTestSuite>("test") {

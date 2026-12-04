@@ -19,7 +19,9 @@
  *
  * Provides:
  * - qualityCheck: Runs all quality checks without tests
- * - qualityGate: Runs checks with auto-corrections
+ * - qualityFast: Fast feedback subset (formatting check, Checkstyle, PMD, javac with -Werror)
+ * - qualityGate: The full gate, read-only like qualityCheck (no source rewriting)
+ * - qualityFix: Applies the auto-corrections (Spotless) that a failed check asks for
  * - internal configuration: For code-coverage and test aggregation
  *
  * Usage:
@@ -41,9 +43,17 @@ tasks {
         group = "build"
         description = "Runs checks (without executing tests)"
     }
+    register("qualityFast") {
+        group = "build"
+        description = "Runs the fast checks only: formatting, Checkstyle, PMD, javac -Werror (no tests, no SpotBugs)"
+    }
     register("qualityGate") {
         group = "build"
-        description = "Runs checks and autocorrects (without executing tests)"
+        description = "Runs the full set of quality checks without rewriting sources (without executing tests)"
+    }
+    register("qualityFix") {
+        group = "build"
+        description = "Applies automatic corrections (formatting) to the sources"
     }
     check { dependsOn(tasks.named("qualityCheck")) }
 }

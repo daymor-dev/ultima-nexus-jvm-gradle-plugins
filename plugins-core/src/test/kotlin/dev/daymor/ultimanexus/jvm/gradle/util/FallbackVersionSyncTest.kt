@@ -38,6 +38,8 @@ class FallbackVersionSyncTest {
 
         assertVersionMatches("byte-buddy-agent", versions, DependencyUtils.FallbackVersions.BYTE_BUDDY_AGENT)
         assertVersionMatches("checkstyle", versions, DependencyUtils.FallbackVersions.CHECKSTYLE)
+        assertVersionMatches("errorprone", versions, DependencyUtils.FallbackVersions.ERROR_PRONE)
+        assertVersionMatches("nullaway", versions, DependencyUtils.FallbackVersions.NULLAWAY)
         assertVersionMatches("jspecify", versions, DependencyUtils.FallbackVersions.JSPECIFY)
         assertVersionMatches("jsr305", versions, DependencyUtils.FallbackVersions.JSR305)
         assertVersionMatches("junit-jupiter", versions, DependencyUtils.FallbackVersions.JUNIT_JUPITER)
@@ -45,6 +47,12 @@ class FallbackVersionSyncTest {
         assertVersionMatches("pmd", versions, DependencyUtils.FallbackVersions.PMD)
         assertVersionMatches("slf4j", versions, DependencyUtils.FallbackVersions.SLF4J)
         assertVersionMatches("spring-boot", versions, DependencyUtils.FallbackVersions.SPRING_BOOT)
+        assertVersionMatches("ktor", versions, DependencyUtils.FallbackVersions.KTOR)
+        assertVersionMatches("kotlinx-browser", versions, DependencyUtils.FallbackVersions.KOTLINX_BROWSER)
+        assertVersionMatches(
+            "androidx-activity-compose", versions, DependencyUtils.FallbackVersions.ANDROIDX_ACTIVITY_COMPOSE
+        )
+        assertVersionMatches("batik", versions, DependencyUtils.FallbackVersions.BATIK)
     }
 
     private fun parseVersionsFromToml(content: String): Map<String, String> {

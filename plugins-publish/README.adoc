@@ -4,6 +4,7 @@
 
 Publishing plugins for Maven Central and artifact distribution.
 
+
 == Overview
 
 The `plugins-publish` module provides comprehensive publishing capabilities:
@@ -152,7 +153,7 @@ Automatically:
 
 * Applies the base publish plugin
 * Generates sources JAR (`sourcesJar` task)
-* Generates Javadoc JAR (`javadocJar` task)
+* Generates Javadoc JAR (`javadocJar` task); a module without Java or Kotlin sources (only dependencies) gets a placeholder `README.txt` in the sources and javadoc jars, and a javadoc error in a module with sources still fails the build
 
 No additional configuration required beyond the publish plugin settings.
 
@@ -215,6 +216,8 @@ export MAVENCENTRALPASSWORD=<your-token-password>
 ----
 ./gradlew publishAggregationToCentralPortal
 ----
+
+Maven Central accepts at most 1 GB per bundle. For a larger build `./gradlew centralBundles` writes `central-bundle-<i>-of-<n>.zip` (at most 900 MB each, Gradle property `centralBundleMaxMegabytes`, at most 1000), in dependency order, to `build/central-bundles` with `central-bundles.txt` and `upload-central-bundles.sh` (uploads the bundles in order and waits for each to be `VALIDATED`); `publishAggregationToCentralPortal` fails before uploading when the publications exceed 1 GB.
 
 == Publishing Approaches
 

@@ -35,6 +35,7 @@
  */
 plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.bundle.spring-boot-complete-application")
-    id("dev.daymor.ultimanexus.jvm.gradle.feature.graalvm-native")
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-native-image")
     id("dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-aot")
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-aot-cache")
 }

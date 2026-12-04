@@ -552,4 +552,48 @@ class JavaImportOrderStepTest {
             assertThat(format(input)).isEqualTo(expected)
         }
     }
+
+    @Nested
+    inner class TextsThatLookLikeCode {
+
+        @Test
+        fun `leaves import and package lines of a text block alone`() {
+            val input = (
+                "package com.example;\n\nimport java.util.List;\nimport com.acme.Zed;\n\n" +
+                    "class Foo {\n    String src = \"\"\"\n        package x;\n\n        import java.util.Map;\n" +
+                    "        import com.acme.A;\n\n        class X {}\n        \"\"\";\n}\n"
+                )
+
+            val expected = (
+                "package com.example;\n\nimport java.util.List;\n\nimport com.acme.Zed;\n\n" +
+                    "class Foo {\n    String src = \"\"\"\n        package x;\n\n        import java.util.Map;\n" +
+                    "        import com.acme.A;\n\n        class X {}\n        \"\"\";\n}\n"
+                )
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+
+        @Test
+        fun `a file whose only import lines are in a text block is unchanged`() {
+            val input = "package p;\n\nclass T {\n    String s = \"\"\"\n        import b.B;\n        import a.A;\n        \"\"\";\n}\n"
+
+            assertThat(format(input)).isEqualTo(input)
+        }
+
+        @Test
+        fun `ignores import lines inside a block comment`() {
+            val input = "package p;\n\nimport b.B;\nimport a.A;\n\n/*\nimport z.Z;\n*/\nclass T {}\n"
+            val expected = "package p;\n\nimport a.A;\nimport b.B;\n\n/*\nimport z.Z;\n*/\nclass T {}\n"
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+
+        @Test
+        fun `quotes in strings and char literals do not open a text block`() {
+            val input = "package p;\n\nimport b.B;\nimport a.A;\n\nclass T {\n    char c = '\"';\n    String s = \"a \\\" b\";\n}\n"
+            val expected = "package p;\n\nimport a.A;\nimport b.B;\n\nclass T {\n    char c = '\"';\n    String s = \"a \\\" b\";\n}\n"
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+    }
 }

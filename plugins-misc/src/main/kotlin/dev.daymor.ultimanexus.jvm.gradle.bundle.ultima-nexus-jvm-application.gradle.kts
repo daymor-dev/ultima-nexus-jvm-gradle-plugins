@@ -23,6 +23,14 @@ import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.AnnotationDrivenDependencyAdvice
+import dev.daymor.ultimanexus.jvm.gradle.util.CompileOnlyAnnotations
+import dev.daymor.ultimanexus.jvm.gradle.util.JooqSchemaDefaults
+import dev.daymor.ultimanexus.jvm.gradle.util.KmpClientSources
+import dev.daymor.ultimanexus.jvm.gradle.util.KmpProcessorOptions
+import dev.daymor.ultimanexus.jvm.gradle.util.ProcessorOptionArgumentProvider
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectLayout
+import dev.daymor.ultimanexus.jvm.gradle.util.SchemaExtractionDefaults
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
 
 /**
@@ -32,10 +40,15 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  *   - Full Spring Boot native application setup (quality, testing, reports, GraalVM)
  *   - Lombok annotation processing
  *   - Ultima Nexus starter dependency (implementation)
- *   - Ultima Nexus annotation module (compileOnly)
+ *   - Ultima Nexus annotation module (compileOnly, on every source set: the annotations are
+ *     retained in the class file, so each suite compiling against the main classes needs them)
  *   - Ultima Nexus annotation processor (annotationProcessor)
  *   - Documentation (auto-detected via antora-playbook.yml)
  *   - Schema documentation collection (opt-in generateSchemaDocs task)
+ *   - Append-only generated migration versions (feature.migration-lock: migrations.lock,
+ *     updateMigrationLock, verifyMigrationLock in check)
+ *   - The processor's schema-only pass ahead of protobuf codegen, when the
+ *     project applies feature.protobuf-codegen for a gRPC transport
  *
  * The starter and the processor are both selected from the archetype (and,
  * for the classic/entity-only shapes, whether Hibernate support is enabled).
@@ -44,7 +57,7 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  *   ultimaNexusJvm.archetype=classic-backend  (default)
  *     Supported archetypes:
  *       - classic-backend / classic-fullstack         : Spring MVC + JPA
- *       - performance-backend / performance-fullstack : throughput-tuned, jOOQ persistence
+ *       - performance-backend / performance-fullstack : throughput-tuned, WebFlux + R2DBC + DSL-JSON
  *       - reactive-backend / reactive-fullstack       : WebFlux + R2DBC
  *       - base        : the hexagonal core only, no opinionated wiring
  *       - entity-only : entity generation only (no application layers, no starter)
@@ -83,8 +96,103 @@ require(archetype in Archetype.SUPPORTED) {
         "Supported archetypes: ${Archetype.SUPPORTED.joinToString()}"
 }
 
-if (archetype in Archetype.PERFORMANCE) {
+if (archetype != Archetype.ENTITY_ONLY) {
+    apply(plugin = PluginIds.Feature.MIGRATION_LOCK)
+}
+
+val persistence =
+    Defaults.UltimaNexusJvm.persistenceFor(
+        archetype,
+        project.findPropertyOrNull(PropertyKeys.UltimaNexusJvm.PERSISTENCE)
+    )
+
+persistence?.let { backend ->
+    tasks.named<JavaCompile>("compileJava") {
+        options.compilerArgs.add(
+            "-A${Defaults.UltimaNexusJvm.DEFAULT_PERSISTENCE_PROCESSOR_OPTION}=$backend"
+        )
+    }
+}
+
+val needsJooq = persistence == "jooq"
+
+if (archetype in Archetype.FULLSTACK) {
+    if (needsJooq) {
+        apply(plugin = PluginIds.Bundle.ULTIMA_NEXUS_JVM_APPLICATION_WITH_JOOQ)
+    } else {
+        apply(plugin = PluginIds.Bundle.ULTIMA_NEXUS_FRONTEND_VAADIN)
+        apply(plugin = PluginIds.Bundle.ULTIMA_NEXUS_FRONTEND_HTMX)
+    }
+}
+
+if (Archetype.PERFORMANCE.contains(archetype) || needsJooq) {
     apply(plugin = PluginIds.Feature.DSLJSON_CODEGEN)
+}
+
+if (needsJooq) {
+    apply(plugin = PluginIds.Feature.JOOQ_CODEGEN)
+    SchemaExtractionDefaults.applyTo(
+        extensions.getByName("jooqCodegenConfig"),
+        Defaults.UltimaNexusJvm.SCHEMA_PHASE_PROCESSOR_OPTION
+    )
+    val jooqBasePackage = JooqSchemaDefaults.basePackageOf(extensions.getByName("jooqCodegenConfig"))
+    tasks.named<JavaCompile>("compileJava") {
+        options.compilerArgumentProviders.add(
+            ProcessorOptionArgumentProvider(
+                Defaults.UltimaNexusJvm.JOOQ_TABLES_PACKAGE_PROCESSOR_OPTION,
+                jooqBasePackage
+            )
+        )
+    }
+}
+
+pluginManager.withPlugin(PluginIds.Feature.PROTOBUF_CODEGEN) {
+    SchemaExtractionDefaults.applyTo(
+        extensions.getByName("protobufCodegenConfig"),
+        Defaults.UltimaNexusJvm.SCHEMA_PHASE_PROCESSOR_OPTION
+    )
+}
+
+project.findPropertyOrNull(PropertyKeys.Multiplatform.CLIENT_PROJECT)?.let { clientProjectPath ->
+    val clientProjectDirectory = ProjectLayout.directoryOf(project, clientProjectPath)
+        ?: throw GradleException(
+            "${PropertyKeys.Multiplatform.CLIENT_PROJECT}=$clientProjectPath names no project of this build."
+        )
+    KmpClientSources.expose(
+        project,
+        tasks.named<JavaCompile>("compileJava"),
+        KmpProcessorOptions(
+            Defaults.UltimaNexusJvm.KMP_OUTPUT_PROCESSOR_OPTION,
+            Defaults.UltimaNexusJvm.KMP_SCAFFOLD_PROCESSOR_OPTION
+        ),
+        File(
+            File(project.isolated.rootProject.projectDirectory.asFile, clientProjectDirectory),
+            Defaults.UltimaNexusJvm.KMP_SCAFFOLD_SOURCE_SET_PATH
+        )
+    )
+}
+
+plugins.withId(PluginIds.Check.DEPENDENCIES) {
+    AnnotationDrivenDependencyAdvice.apply(
+        extensions.findByName("dependencyAnalysis"),
+        listOf(
+            "org.assertj:assertj-core",
+            "org.mapstruct:mapstruct",
+        ),
+        listOf("org.mapstruct:mapstruct"),
+        listOf(
+            "org.projectlombok:lombok",
+            "org.mapstruct:mapstruct-processor",
+            "dev.daymor.ultimanexus.jvm:processor-java",
+            "dev.daymor.ultimanexus.jvm:processor-java-hibernate",
+            "dev.daymor.ultimanexus.jvm:processor-java-spring-hibernate",
+            "dev.daymor.ultimanexus.jvm:processor-java-spring-application",
+        ),
+    )
+    AnnotationDrivenDependencyAdvice.excludeIncorrectConfiguration(
+        extensions.findByName("dependencyAnalysis"),
+        listOf("org.springframework.security:spring-security-web"),
+    )
 }
 
 val libs = getLibsCatalogOrNull(project)
@@ -106,6 +214,14 @@ fun resolveProcessorFallback(archetype: String, hibernate: Boolean): String =
         } else {
             Fallbacks.ULTIMA_NEXUS_JVM_PROCESSOR_SPRING_APPLICATION
         }
+    }
+
+fun resolvePersistenceStarter(archetype: String, backend: String?): String? =
+    when {
+        backend == null || backend == Defaults.UltimaNexusJvm.defaultPersistenceFor(archetype) -> null
+        backend == "jooq" -> Fallbacks.ULTIMA_NEXUS_JVM_STARTER_PERSISTENCE_JOOQ
+        backend == "jdbc" -> Fallbacks.ULTIMA_NEXUS_JVM_STARTER_PERSISTENCE_JDBC
+        else -> null
     }
 
 fun resolveStarterFallback(archetype: String): String? =
@@ -130,10 +246,8 @@ dependencies {
         }
     }
 
-    if (annotationDep != null) {
-        add(DependencyScope.COMPILE_ONLY, annotationDep)
-    } else {
-        add(DependencyScope.COMPILE_ONLY, Fallbacks.ULTIMA_NEXUS_JVM_ANNOTATION)
+    resolvePersistenceStarter(archetype, persistence)?.let { persistenceStarter ->
+        add(DependencyScope.IMPLEMENTATION, persistenceStarter)
     }
 
     if (processorDep != null) {
@@ -145,3 +259,9 @@ dependencies {
         )
     }
 }
+
+CompileOnlyAnnotations.addTo(
+    project,
+    annotationDep ?: Fallbacks.ULTIMA_NEXUS_JVM_ANNOTATION,
+    DependencyScope.COMPILE_ONLY
+)

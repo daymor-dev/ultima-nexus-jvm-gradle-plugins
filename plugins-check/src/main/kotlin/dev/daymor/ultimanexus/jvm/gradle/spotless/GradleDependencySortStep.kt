@@ -51,8 +51,7 @@ class GradleDependencySortStep : java.io.Serializable {
                     blockStartIndex +
                         lines.subList(blockStartIndex, lines.size).indexOf("}")
                 val subList = getSubList(lines, blockStartIndex, blockEndIndex)
-                val declarations =
-                    subList.filter { it.contains("(") }.map { parse(it) }
+                val declarations = parseDeclarations(subList)
                 val comparator =
                     Comparator<DependencyDeclaration> { a, b ->
                         when {
@@ -77,13 +76,14 @@ class GradleDependencySortStep : java.io.Serializable {
                                 Scope.Api,
                                 false,
                                 "",
+                                emptyList(),
                             )
                         }
                         .distinct()
                 val sorted =
                     (declarations + sourceSetStartLines)
                         .sortedWith(comparator)
-                        .map { it.line }
+                        .flatMap { it.comments + it.line + it.body }
                 val blockStart = lines.subList(0, blockStartIndex + 1)
                 val blockEnd = lines.subList(blockEndIndex, lines.size)
 
@@ -112,7 +112,45 @@ class GradleDependencySortStep : java.io.Serializable {
             acc
         }
 
-    private fun parse(line: String): DependencyDeclaration {
+    private fun parseDeclarations(
+        subList: List<String>
+    ): List<DependencyDeclaration> {
+        val declarations = mutableListOf<DependencyDeclaration>()
+        val pending = mutableListOf<String>()
+        var openBraces = 0
+
+        subList.forEach { line ->
+            val trimmed = line.trim()
+            when {
+                openBraces > 0 -> {
+                    val owner = declarations.removeAt(declarations.size - 1)
+                    declarations.add(owner.copy(body = owner.body + line))
+                    openBraces += braceBalance(line)
+                }
+
+                trimmed.startsWith("//") || trimmed.startsWith("/*") ||
+                    trimmed.startsWith("*") -> pending.add(line)
+
+                line.contains("(") -> {
+                    declarations.add(parse(line, pending.toList()))
+                    pending.clear()
+                    openBraces = braceBalance(line)
+                }
+            }
+        }
+        if (pending.isNotEmpty() && declarations.isNotEmpty()) {
+            val last = declarations.removeAt(declarations.size - 1)
+            declarations.add(last.copy(comments = pending + last.comments))
+        }
+        return declarations
+    }
+
+    private fun braceBalance(line: String): Int = line.count { it == '{' } - line.count { it == '}' }
+
+    private fun parse(
+        line: String,
+        comments: List<String> = emptyList(),
+    ): DependencyDeclaration {
         val fullScope = line.trim().substring(0, line.trim().indexOf("("))
         var scope = Scope.Api
         var sourceSet = ""
@@ -138,7 +176,7 @@ class GradleDependencySortStep : java.io.Serializable {
                 sourceSet = fullScope.dropLast(scopeCandidate.name.length)
             }
         }
-        return DependencyDeclaration(sourceSet, scope, isProject, line)
+        return DependencyDeclaration(sourceSet, scope, isProject, line, comments)
     }
 
     private enum class Scope {
@@ -157,5 +195,7 @@ class GradleDependencySortStep : java.io.Serializable {
         val scope: Scope,
         val isProject: Boolean,
         val line: String,
+        val comments: List<String>,
+        val body: List<String> = emptyList(),
     )
 }

@@ -16,14 +16,14 @@
 
 package dev.daymor.ultimanexus.jvm.gradle.test
 
-import io.mockk.every
-import io.mockk.mockk
 import org.assertj.core.api.Assertions.assertThat
 import org.gradle.testkit.runner.BuildResult
 import org.gradle.testkit.runner.BuildTask
 import org.gradle.testkit.runner.TaskOutcome
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.io.BufferedReader
+import java.io.StringReader
 
 class BuildResultExtensionsTest {
 
@@ -32,21 +32,21 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when task outcome is SUCCESS`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":test", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.taskSucceeded(":test")).isTrue()
         }
 
         @Test
         fun `returns false when task outcome is FAILED`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.FAILED)
+            val buildResult = buildResult(":test", TaskOutcome.FAILED)
 
             assertThat(buildResult.taskSucceeded(":test")).isFalse()
         }
 
         @Test
         fun `returns false when task does not exist`() {
-            val buildResult = mockBuildResult(":other", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":other", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.taskSucceeded(":missing")).isFalse()
         }
@@ -57,21 +57,21 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when task outcome is FAILED`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.FAILED)
+            val buildResult = buildResult(":test", TaskOutcome.FAILED)
 
             assertThat(buildResult.taskFailed(":test")).isTrue()
         }
 
         @Test
         fun `returns false when task outcome is SUCCESS`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":test", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.taskFailed(":test")).isFalse()
         }
 
         @Test
         fun `returns false when task does not exist`() {
-            val buildResult = mockBuildResult(":other", TaskOutcome.FAILED)
+            val buildResult = buildResult(":other", TaskOutcome.FAILED)
 
             assertThat(buildResult.taskFailed(":missing")).isFalse()
         }
@@ -82,14 +82,14 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when task outcome is SKIPPED`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SKIPPED)
+            val buildResult = buildResult(":test", TaskOutcome.SKIPPED)
 
             assertThat(buildResult.taskSkipped(":test")).isTrue()
         }
 
         @Test
         fun `returns false when task outcome is SUCCESS`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":test", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.taskSkipped(":test")).isFalse()
         }
@@ -100,14 +100,14 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when task outcome is UP_TO_DATE`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.UP_TO_DATE)
+            val buildResult = buildResult(":test", TaskOutcome.UP_TO_DATE)
 
             assertThat(buildResult.taskUpToDate(":test")).isTrue()
         }
 
         @Test
         fun `returns false when task outcome is SUCCESS`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":test", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.taskUpToDate(":test")).isFalse()
         }
@@ -118,14 +118,14 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when task exists`() {
-            val buildResult = mockBuildResult(":test", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":test", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.hasTask(":test")).isTrue()
         }
 
         @Test
         fun `returns false when task does not exist`() {
-            val buildResult = mockBuildResult(":other", TaskOutcome.SUCCESS)
+            val buildResult = buildResult(":other", TaskOutcome.SUCCESS)
 
             assertThat(buildResult.hasTask(":missing")).isFalse()
         }
@@ -136,37 +136,51 @@ class BuildResultExtensionsTest {
 
         @Test
         fun `returns true when output contains text`() {
-            val buildResult = mockk<BuildResult>()
-            every { buildResult.output } returns "BUILD SUCCESSFUL in 5s"
+            val buildResult = RecordedBuildResult(output = "BUILD SUCCESSFUL in 5s")
 
             assertThat(buildResult.outputContains("SUCCESSFUL")).isTrue()
         }
 
         @Test
         fun `returns false when output does not contain text`() {
-            val buildResult = mockk<BuildResult>()
-            every { buildResult.output } returns "BUILD FAILED"
+            val buildResult = RecordedBuildResult(output = "BUILD FAILED")
 
             assertThat(buildResult.outputContains("SUCCESSFUL")).isFalse()
         }
 
         @Test
         fun `is case sensitive`() {
-            val buildResult = mockk<BuildResult>()
-            every { buildResult.output } returns "BUILD SUCCESSFUL"
+            val buildResult = RecordedBuildResult(output = "BUILD SUCCESSFUL")
 
             assertThat(buildResult.outputContains("successful")).isFalse()
         }
     }
 
-    private fun mockBuildResult(taskPath: String, outcome: TaskOutcome): BuildResult {
-        val buildTask = mockk<BuildTask>()
-        every { buildTask.outcome } returns outcome
+    private fun buildResult(taskPath: String, outcome: TaskOutcome): BuildResult =
+        RecordedBuildResult(tasks = listOf(RecordedBuildTask(taskPath, outcome)))
 
-        val buildResult = mockk<BuildResult>()
-        every { buildResult.task(taskPath) } returns buildTask
-        every { buildResult.task(neq(taskPath)) } returns null
+    private data class RecordedBuildTask(private val path: String, private val outcome: TaskOutcome) : BuildTask {
 
-        return buildResult
+        override fun getPath(): String = path
+
+        override fun getOutcome(): TaskOutcome = outcome
+    }
+
+    private class RecordedBuildResult(
+        private val output: String = "",
+        private val tasks: List<BuildTask> = emptyList(),
+    ) : BuildResult {
+
+        override fun getOutput(): String = output
+
+        override fun getOutputReader(): BufferedReader = BufferedReader(StringReader(output))
+
+        override fun getTasks(): List<BuildTask> = tasks
+
+        override fun tasks(outcome: TaskOutcome): List<BuildTask> = tasks.filter { it.outcome == outcome }
+
+        override fun taskPaths(outcome: TaskOutcome): List<String> = tasks(outcome).map { it.path }
+
+        override fun task(taskPath: String): BuildTask? = tasks.firstOrNull { it.path == taskPath }
     }
 }

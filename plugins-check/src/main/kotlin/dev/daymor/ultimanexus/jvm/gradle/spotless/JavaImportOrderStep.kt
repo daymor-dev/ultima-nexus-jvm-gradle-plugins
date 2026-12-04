@@ -54,26 +54,24 @@ class JavaImportOrderStep(
         return FormatterFunc { unixStr ->
             val lines = unixStr.split('\n')
 
-            val packageName = lines
-                .firstOrNull { PACKAGE_PATTERN.matches(it) }
-                ?.let { PACKAGE_PATTERN.matchEntire(it)?.groupValues?.get(1)?.trim() }
+            val inLiteral = linesInsideLiterals(lines)
+            val isCode = { index: Int -> !inLiteral[index] }
+
+            val packageName = lines.indices
+                .firstOrNull { isCode(it) && PACKAGE_PATTERN.matches(lines[it]) }
+                ?.let { PACKAGE_PATTERN.matchEntire(lines[it])?.groupValues?.get(1)?.trim() }
 
             val samePackagePrefix = packageName?.let { extractPackagePrefix(it, samePackageDepth) }
 
-            val firstImportIndex = lines.indexOfFirst { IMPORT_PATTERN.matches(it) }
-            if (firstImportIndex == -1) {
+            val importIndexes = lines.indices.filter { isCode(it) && IMPORT_PATTERN.matches(lines[it]) }
+            if (importIndexes.isEmpty()) {
                 return@FormatterFunc unixStr
             }
 
-            val lastImportIndex = lines.indexOfLast { IMPORT_PATTERN.matches(it) }
+            val firstImportIndex = importIndexes.first()
+            val lastImportIndex = importIndexes.last()
 
-            val importLines = lines.subList(firstImportIndex, lastImportIndex + 1)
-                .filter { IMPORT_PATTERN.matches(it) }
-                .map { parseImport(it) }
-
-            if (importLines.isEmpty()) {
-                return@FormatterFunc unixStr
-            }
+            val importLines = importIndexes.map { parseImport(lines[it]) }
 
             val groupedImports = importLines.groupBy { classifyImport(it, samePackagePrefix) }
 
@@ -84,6 +82,60 @@ class JavaImportOrderStep(
 
             (beforeImports + sortedImports + afterImports).joinToString("\n")
         }
+    }
+
+    /**
+     * For every line: does it start inside a block comment or a text block? An `import ...;` or `package ...;` line there
+     * is text, not code (a test holding a Java source in a text block): reordering it would corrupt the literal.
+     */
+    private fun linesInsideLiterals(lines: List<String>): BooleanArray {
+        val inside = BooleanArray(lines.size)
+        var blockComment = false
+        var textBlock = false
+        lines.forEachIndexed { index, line ->
+            inside[index] = blockComment || textBlock
+            var i = 0
+            while (i < line.length) {
+                when {
+                    blockComment -> if (line.startsWith("*/", i)) {
+                        blockComment = false
+                        i++
+                    }
+                    textBlock -> when {
+                        line[i] == '\\' -> i++
+                        line.startsWith("\"\"\"", i) -> {
+                            textBlock = false
+                            i += 2
+                        }
+                    }
+                    line.startsWith("//", i) -> i = line.length
+                    line.startsWith("/*", i) -> {
+                        blockComment = true
+                        i++
+                    }
+                    line.startsWith("\"\"\"", i) -> {
+                        textBlock = true
+                        i += 2
+                    }
+                    line[i] == '"' || line[i] == '\'' -> i = closingQuote(line, i)
+                }
+                i++
+            }
+        }
+        return inside
+    }
+
+    /** The index of the quote that closes the string or char literal opened at [open] (the line's end when none does). */
+    private fun closingQuote(line: String, open: Int): Int {
+        var j = open + 1
+        while (j < line.length) {
+            when (line[j]) {
+                '\\' -> j++
+                line[open] -> return j
+            }
+            j++
+        }
+        return line.length
     }
 
     private fun extractPackagePrefix(packageName: String, depth: Int): String {

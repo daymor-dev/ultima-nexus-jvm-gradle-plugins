@@ -88,6 +88,50 @@ class PluginSmokeTest {
     }
 
     @Nested
+    inner class LifecycleTaskGraph {
+
+        private fun lifecycleProject() =
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Base.LIFECYCLE}")
+                    }
+                    """.trimIndent()
+                )
+
+        @Test
+        fun `lifecycle plugin registers qualityFast and qualityFix tasks`() {
+            lifecycleProject()
+
+            val result = fixture().tasks()
+
+            assertThat(result.output).contains("qualityFast").contains("qualityFix")
+        }
+
+        @Test
+        fun `qualityFast and qualityGate are not wired into each other`() {
+            lifecycleProject()
+
+            val fast = fixture().build("qualityFast", "--dry-run").output
+            val gate = fixture().build("qualityGate", "--dry-run").output
+
+            assertThat(fast).contains(":qualityFast").doesNotContain(":qualityGate")
+            assertThat(gate).contains(":qualityGate").doesNotContain(":qualityFast")
+        }
+
+        @Test
+        fun `check depends on qualityCheck only`() {
+            lifecycleProject()
+
+            val check = fixture().build("check", "--dry-run").output
+
+            assertThat(check).contains(":qualityCheck").doesNotContain(":qualityFast").doesNotContain(":qualityFix")
+        }
+    }
+
+    @Nested
     inner class IdentityPlugin {
 
         @Test
@@ -145,6 +189,49 @@ class PluginSmokeTest {
             val result = fixture().help()
 
             assertThat(result.taskSucceeded(":help")).isTrue()
+        }
+
+        private fun repositoryNames(version: String, vararg properties: Pair<String, String>): List<String> {
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Base.REPOSITORIES}")
+                    }
+                    version = "$version"
+                    tasks.register("printRepositories") {
+                        val names = project.provider { project.repositories.map { it.name } }
+                        doLast { println("REPOSITORIES=" + names.get().joinToString(",")) }
+                    }
+                    """.trimIndent()
+                )
+                .withProperties(*properties)
+
+            val output = fixture().build("printRepositories", "-q").output
+            return output.lines().first { it.startsWith("REPOSITORIES=") }
+                .removePrefix("REPOSITORIES=").split(",").filter { it.isNotBlank() }
+        }
+
+        @Test
+        fun `a SNAPSHOT version does not add the local Maven repository`() {
+            assertThat(repositoryNames("1.0.0-SNAPSHOT")).doesNotContain("MavenLocal")
+        }
+
+        @Test
+        fun `a release version does not add the local Maven repository`() {
+            assertThat(repositoryNames("1.0.0")).doesNotContain("MavenLocal")
+        }
+
+        @Test
+        fun `an explicit includeMavenLocal property adds the local Maven repository`() {
+            assertThat(repositoryNames("1.0.0", "repositories.includeMavenLocal" to "true")).contains("MavenLocal")
+        }
+
+        @Test
+        fun `an explicit includeMavenLocal false keeps a SNAPSHOT project off the local Maven repository`() {
+            assertThat(repositoryNames("1.0.0-SNAPSHOT", "repositories.includeMavenLocal" to "false"))
+                .doesNotContain("MavenLocal")
         }
     }
 

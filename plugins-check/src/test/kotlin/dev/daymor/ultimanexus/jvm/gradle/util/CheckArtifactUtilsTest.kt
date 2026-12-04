@@ -18,19 +18,18 @@ package dev.daymor.ultimanexus.jvm.gradle.util
 
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.createCheckConfiguration
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.resolveCheckJarOrNull
-import io.mockk.every
-import io.mockk.mockk
-import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
-import org.gradle.api.Action
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
-import org.gradle.api.artifacts.ConfigurationContainer
+import org.gradle.api.artifacts.ExternalModuleDependency
+import org.gradle.api.artifacts.ExternalModuleDependencyBundle
 import org.gradle.api.artifacts.MinimalExternalModuleDependency
 import org.gradle.api.artifacts.VersionCatalog
-import org.gradle.api.artifacts.dsl.DependencyHandler
+import org.gradle.api.artifacts.VersionConstraint
 import org.gradle.api.provider.Provider
+import org.gradle.plugin.use.PluginDependency
+import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -56,133 +55,89 @@ class CheckArtifactUtilsTest {
         return jarFile
     }
 
+    private val project: Project by lazy { ProjectBuilder.builder().withProjectDir(tempDir).build() }
+
+    private fun Configuration.coordinates(): List<String> =
+        dependencies.filterIsInstance<ExternalModuleDependency>().map { "${it.group}:${it.name}:${it.version}" }
+
     @Nested
     inner class CreateCheckConfiguration {
 
         @Test
-        @Suppress("UNCHECKED_CAST")
-        fun `creates configuration with library from version catalog when available`() {
-            val project = mockk<Project>()
-            val configurations = mockk<ConfigurationContainer>()
-            val configuration = mockk<Configuration>(relaxed = true)
-            val dependencies = mockk<DependencyHandler>()
-            val versionCatalog = mockk<VersionCatalog>()
-            val libraryProvider = mockk<Provider<MinimalExternalModuleDependency>>()
-
-            every { project.configurations } returns configurations
-            every { configurations.create(eq("testConfig"), any<Action<Configuration>>()) } answers {
-                val action = secondArg<Action<Configuration>>()
-                action.execute(configuration)
-                configuration
-            }
-            every { project.dependencies } returns dependencies
-            every { versionCatalog.findLibrary("ultima-nexus-jvm-check") } returns Optional.of(libraryProvider)
-            every { dependencies.add("testConfig", libraryProvider) } returns null
-
-            val result = project.createCheckConfiguration("testConfig", versionCatalog)
-
-            assertThat(result).isEqualTo(configuration)
-            verify { configuration.isCanBeConsumed = false }
-            verify { configuration.isCanBeResolved = true }
-            verify { dependencies.add("testConfig", libraryProvider) }
-        }
-
-        @Test
-        @Suppress("UNCHECKED_CAST")
-        fun `creates configuration with fallback when version catalog is null`() {
-            val project = mockk<Project>()
-            val configurations = mockk<ConfigurationContainer>()
-            val configuration = mockk<Configuration>(relaxed = true)
-            val dependencies = mockk<DependencyHandler>()
-
-            every { project.configurations } returns configurations
-            every { configurations.create(eq("testConfig"), any<Action<Configuration>>()) } answers {
-                val action = secondArg<Action<Configuration>>()
-                action.execute(configuration)
-                configuration
-            }
-            every { project.dependencies } returns dependencies
-            every { dependencies.add("testConfig", DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK) } returns null
-
+        fun `creates a resolvable, non-consumable configuration`() {
             val result = project.createCheckConfiguration("testConfig", null)
 
-            assertThat(result).isEqualTo(configuration)
-            verify { configuration.isCanBeConsumed = false }
-            verify { configuration.isCanBeResolved = true }
-            verify { dependencies.add("testConfig", DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK) }
+            assertThat(result.name).isEqualTo("testConfig")
+            assertThat(result.isCanBeConsumed).isFalse()
+            assertThat(result.isCanBeResolved).isTrue()
         }
 
         @Test
-        @Suppress("UNCHECKED_CAST")
-        fun `creates configuration with fallback when library not in catalog`() {
-            val project = mockk<Project>()
-            val configurations = mockk<ConfigurationContainer>()
-            val configuration = mockk<Configuration>(relaxed = true)
-            val dependencies = mockk<DependencyHandler>()
-            val versionCatalog = mockk<VersionCatalog>()
-
-            every { project.configurations } returns configurations
-            every { configurations.create(eq("testConfig"), any<Action<Configuration>>()) } answers {
-                val action = secondArg<Action<Configuration>>()
-                action.execute(configuration)
-                configuration
+        fun `adds the catalog entry instead of the fallback when the catalog has one`() {
+            val catalogEntry = project.providers.provider<MinimalExternalModuleDependency> {
+                throw CatalogEntryRealized()
             }
-            every { project.dependencies } returns dependencies
-            every { versionCatalog.findLibrary("ultima-nexus-jvm-check") } returns Optional.empty()
-            every { dependencies.add("testConfig", DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK) } returns null
+            val catalog = SingleLibraryCatalog("ultima-nexus-jvm-check", catalogEntry)
 
-            val result = project.createCheckConfiguration("testConfig", versionCatalog)
+            val result = project.createCheckConfiguration("testConfig", catalog)
 
-            assertThat(result).isEqualTo(configuration)
-            verify { dependencies.add("testConfig", DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK) }
+            assertThatThrownBy { result.dependencies.toList() }.isInstanceOf(CatalogEntryRealized::class.java)
+        }
+
+        @Test
+        fun `adds the fallback coordinate when version catalog is null`() {
+            val result = project.createCheckConfiguration("testConfig", null)
+
+            assertThat(result.coordinates()).containsExactly(DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK)
+        }
+
+        @Test
+        fun `adds the fallback coordinate when library not in catalog`() {
+            val catalog = SingleLibraryCatalog("another-library", project.providers.provider { error("unused") })
+
+            val result = project.createCheckConfiguration("testConfig", catalog)
+
+            assertThat(result.coordinates()).containsExactly(DependencyUtils.Fallbacks.ULTIMA_NEXUS_JVM_CHECK)
         }
     }
 
     @Nested
     inner class ResolveCheckJarOrNull {
 
+        private fun configurationOf(vararg files: File): Configuration =
+            project.configurations.create("checkJar").also { config ->
+                project.dependencies.add(config.name, project.files(*files))
+            }
+
         @Test
         fun `returns jar file when found`() {
-            val configuration = mockk<Configuration>()
-            val jarFile = File(tempDir, "ultima-nexus-jvm-check-1.0.0.jar")
-            jarFile.createNewFile()
+            val jarFile = File(tempDir, "ultima-nexus-jvm-check-0.9.0.jar").apply { createNewFile() }
 
-            every { configuration.resolve() } returns setOf(jarFile)
-
-            val result = configuration.resolveCheckJarOrNull()
+            val result = configurationOf(jarFile).resolveCheckJarOrNull()
 
             assertThat(result).isEqualTo(jarFile)
         }
 
         @Test
         fun `returns null when jar not found in resolved files`() {
-            val configuration = mockk<Configuration>()
-            val otherFile = File(tempDir, "other-artifact-1.0.0.jar")
-            otherFile.createNewFile()
+            val otherFile = File(tempDir, "other-artifact-1.0.0.jar").apply { createNewFile() }
 
-            every { configuration.resolve() } returns setOf(otherFile)
-
-            val result = configuration.resolveCheckJarOrNull()
+            val result = configurationOf(otherFile).resolveCheckJarOrNull()
 
             assertThat(result).isNull()
         }
 
         @Test
         fun `returns null when no files resolved`() {
-            val configuration = mockk<Configuration>()
-
-            every { configuration.resolve() } returns emptySet()
-
-            val result = configuration.resolveCheckJarOrNull()
+            val result = configurationOf().resolveCheckJarOrNull()
 
             assertThat(result).isNull()
         }
 
         @Test
         fun `returns null when resolution fails`() {
-            val configuration = mockk<Configuration>()
-
-            every { configuration.resolve() } throws RuntimeException("Resolution failed")
+            val configuration = project.configurations.create("unresolvable")
+            project.dependencies.add(configuration.name, "dev.daymor.missing:missing-artifact:1.0.0")
 
             val result = configuration.resolveCheckJarOrNull()
 
@@ -210,6 +165,13 @@ class CheckArtifactUtilsTest {
                 CheckArtifactUtils.readFromJar(jarFile, "missing.xml")
             }.isInstanceOf(IllegalStateException::class.java)
                 .hasMessageContaining("Entry missing.xml not found")
+        }
+
+        @Test
+        fun `answers null for a missing entry when reading tolerantly`() {
+            val jarFile = createTestJar("other.txt" to "content")
+
+            assertThat(CheckArtifactUtils.readFromJarOrNull(jarFile, "missing.xml")).isNull()
         }
 
         @Test
@@ -268,6 +230,82 @@ class CheckArtifactUtilsTest {
             val content = CheckArtifactUtils.readFromJar(jarFile, "special.xml")
 
             assertThat(content).isEqualTo(specialContent)
+        }
+    }
+
+    private class CatalogEntryRealized : RuntimeException()
+
+    private class SingleLibraryCatalog(
+        private val alias: String,
+        private val library: Provider<MinimalExternalModuleDependency>,
+    ) : VersionCatalog {
+
+        override fun getName(): String = "libs"
+
+        override fun findLibrary(alias: String): Optional<Provider<MinimalExternalModuleDependency>> =
+            if (alias == this.alias) Optional.of(library) else Optional.empty()
+
+        override fun findBundle(alias: String): Optional<Provider<ExternalModuleDependencyBundle>> = Optional.empty()
+
+        override fun findVersion(alias: String): Optional<VersionConstraint> = Optional.empty()
+
+        override fun findPlugin(alias: String): Optional<Provider<PluginDependency>> = Optional.empty()
+
+        override fun getLibraryAliases(): List<String> = listOf(alias)
+
+        override fun getBundleAliases(): List<String> = emptyList()
+
+        override fun getVersionAliases(): List<String> = emptyList()
+
+        override fun getPluginAliases(): List<String> = emptyList()
+    }
+
+    @Nested
+    inner class ResolveLicenseHeader {
+
+        @Test
+        fun `names the company in the header the artifact ships and leaves the year to Spotless`() {
+            val jarFile = createTestJar("apache-license-header.txt" to "/*\n * Copyright (C) \$YEAR \$COMPANY.\n */")
+
+            val header = CheckArtifactUtils.resolveLicenseHeader(jarFile, "daymor")
+
+            assertThat(header).isEqualTo("/*\n * Copyright (C) \$YEAR daymor.\n */")
+        }
+
+        @Test
+        fun `falls back to a bare copyright line when the artifact is not resolvable`() {
+            val header = CheckArtifactUtils.resolveLicenseHeader(null, "daymor")
+
+            assertThat(header).isEqualTo("/*\n * Copyright (C) \$YEAR daymor.\n */")
+        }
+    }
+
+    @Nested
+    inner class SelectLicenseHeader {
+
+        @Test
+        fun `prefers the project's own text`() {
+            val file = File(tempDir, "header.txt").apply { writeText("/* from file */") }
+
+            val header = CheckArtifactUtils.selectLicenseHeader("/* own */", file) { error("default read") }
+
+            assertThat(header).isEqualTo("/* own */")
+        }
+
+        @Test
+        fun `reads the project's own file when no text is set`() {
+            val file = File(tempDir, "header.txt").apply { writeText("/* from file */") }
+
+            val header = CheckArtifactUtils.selectLicenseHeader(null, file) { error("default read") }
+
+            assertThat(header).isEqualTo("/* from file */")
+        }
+
+        @Test
+        fun `falls back to the default only when the project sets neither`() {
+            val header = CheckArtifactUtils.selectLicenseHeader(null, null) { "/* default */" }
+
+            assertThat(header).isEqualTo("/* default */")
         }
     }
 }

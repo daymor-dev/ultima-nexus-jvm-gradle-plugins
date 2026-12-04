@@ -31,10 +31,29 @@ plugins {
 graalvmNativeConfig {
     verbose.set(false)
     quickBuild.set(false)
-    fallback.set(false)
     richOutput.set(true)
+    maxMemory.set("5g")
+    buildParallelism.set(4)
 }
 ----
+
+These two are worth knowing about, and they interact.
+
+The closed-world analysis holds the whole reachable graph in memory, and *each
+compiler thread carries its own share of it* — so memory and thread count
+multiply. Left to its own defaults the compiler takes a percentage of total RAM
+and every available processor, which on a machine with more cores than
+gigabytes is precisely the combination that fails.
+
+Raising `maxMemory` alone can therefore make things **worse**: the heap is
+reserved up front, and what is left has to cover the JVM's own overhead plus
+every thread. On a 10 GB / 16-core machine, `8g` across 16 threads is killed
+sooner than `5g` across 4.
+
+Too little memory does not degrade gracefully either — the compiler is killed
+part-way through and the build reports only exit code 137, having spent many
+minutes getting there. If a native build dies late with no error message,
+these two settings are the first thing to check.
 
 === Properties Configuration
 
@@ -42,7 +61,8 @@ graalvmNativeConfig {
 ----
 graalvmNative.verbose=false
 graalvmNative.quickBuild=false
-graalvmNative.fallback=false
+graalvmNative.maxMemory=5g
+graalvmNative.buildParallelism=4
 graalvmNative.richOutput=true
 ----
 
@@ -75,10 +95,6 @@ graalvmNative.richOutput=true
 | `false`
 | Enable quick build mode (faster but less optimized)
 
-| `graalvmNative.fallback`
-| `false`
-| Allow fallback to JVM when native image cannot be built
-
 | `graalvmNative.richOutput`
 | `true`
 | Enable rich output during native image compilation
@@ -98,3 +114,51 @@ Native compilation is less suitable when:
 * *Dynamic features are required* -- Reflection and dynamic proxies need explicit configuration
 
 TIP: For Spring Boot native applications, use the bundles in xref:spring-boot-plugins.adoc[Spring Boot Plugins] which combine this plugin with Spring Boot AOT processing.
+
+== Spring Boot Native Image
+
+Packages a Spring Boot application as a GraalVM native-image **container**, via
+Cloud Native Buildpacks.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-native-image`
+
+[source,bash]
+----
+./gradlew nativeImage
+----
+
+The buildpack supplies the GraalVM toolchain inside the build container, so
+**no local GraalVM is needed** — a Docker daemon is the only requirement, and
+the toolchain is never the stale one that happens to be installed. This is the
+path to prefer; `nativeCompile` builds a local binary instead and does need a
+GraalVM JDK, one at least as new as the reachability metadata it consumes.
+
+=== What It Does
+
+* Applies `feature.graalvm-native`, which is what switches Spring Boot's
+  `bootBuildImage` from a JVM image to a native one
+* Enables the GraalVM reachability metadata repository, which carries the
+  reflection and resource hints for the common ecosystem libraries
+* Names the image from the project name and version
+* Passes the `maxMemory` ceiling from `graalvmNativeConfig` through to the
+  buildpack's compiler, which runs in its own container and would otherwise
+  read none of the local build arguments
+
+=== Extension Configuration
+
+[source,kotlin]
+----
+nativeImageConfig {
+    imageName = "registry.example.com/my-app"
+    tag = "1.0.0"
+    buildpackEnvironment.put("BP_JVM_VERSION", "25")
+}
+----
+
+=== Conditions Freeze at Build Time
+
+Under a closed world, `@ConditionalOnProperty`, `@Profile` and `.enabled` flags
+are evaluated **while the image is built**. A bean whose property is absent at
+build time is not merely disabled — it is never created, and no runtime value
+brings it back. Anything selected by a property needs that property set at
+build time, even to a placeholder.

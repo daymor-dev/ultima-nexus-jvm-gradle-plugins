@@ -2,43 +2,56 @@
 # GRADLE PLUGIN VERSIONS (used by convention plugins)
 antora = "1.0.0"
 gradle-develocity = "4.3"
-gradle-plugin-publish = "2.0.0"
-cyclonedx-gradle-plugin = "3.2.2"
-dependency-analysis-gradle-plugin = "3.6.1"
+foojay-resolver = "1.0.0"
+gradle-plugin-publish = "2.2.1"
+cyclonedx-gradle-plugin = "3.4.1"
+dependency-analysis-gradle-plugin = "3.19.1"
 kotlin-metadata-jvm = "2.4.0"
+kotlin-gradle-plugin = "2.4.20"
+android-gradle-plugin = "9.3.2"
+javax-activation-api = "1.2.0"
+compose-gradle-plugin = "1.13.0-rc01"
 gradle-pre-commit-git-hooks = "2.1.12"
-gradleup-nmcp = "1.4.4"
+gradleup-nmcp = "1.6.2"
 jvm-dependency-conflict-resolution = "2.5"
 node = "7.1.0"
 spotbugs-gradle-plugin = "6.4.8"
 spotless-plugin-gradle = "8.4.0"
-graalvm-native-build-tools = "1.1.5"
+graalvm-native-build-tools = "1.1.14"
 jooq-codegen-gradle-plugin = "3.21.5"
+protobuf-gradle-plugin = "0.10.0"
 flyway-gradle-plugin = "12.8.1"
-liquibase-gradle-plugin = "3.1.0"
-liquibase-core = "5.0.3"
+liquibase-gradle-plugin = "3.1.1"
+liquibase-core = "5.0.4"
 picocli = "4.7.7"
 dsl-json = "2.0.2"
 spring-boot = "4.1.0"
-vaadin = "25.2.1"
+vaadin = "25.3.0"
 
 # TOOL VERSIONS (used by check plugins)
 checkstyle = "12.3.0"
 eclipse-jdt = "4.38"
 pmd = "7.19.0"
-ultima-nexus-jvm-check = "1.0.0"
+ultima-nexus-jvm-check = "0.9.0"
 
 # FALLBACK VERSIONS (used when consumer's version catalog doesn't define them)
-byte-buddy-agent = "1.18.7"
+byte-buddy-agent = "1.18.14"
+errorprone = "2.51.0"
+nullaway = "0.14.2"
+gradle-errorprone-plugin = "5.1.1"
 jspecify = "1.0.0"
 jsr305 = "3.0.2"
 junit-jupiter = "6.0.3"
-lombok = "1.18.44"
+lombok = "1.18.48"
 slf4j = "2.0.17"
+ktor = "3.6.0"
+kotlinx-browser = "0.5.0"
+androidx-activity-compose = "1.13.0"
+batik = "1.20"
 
 # TEST LIBRARY VERSIONS (used by test convention plugins)
 assertj = "3.27.7"
-mockk = "1.14.9"
+mockk = "1.14.11"
 
 [libraries]
 # GRADLE PLUGINS (implementation dependencies for convention plugins)
@@ -57,15 +70,24 @@ spotless-plugin-gradle = { module = "com.diffplug.spotless:spotless-plugin-gradl
 graalvm-native-gradle-plugin = { module = "org.graalvm.buildtools:native-gradle-plugin", version.ref = "graalvm-native-build-tools" }
 jooq-codegen-gradle-plugin = { module = "org.jooq:jooq-codegen-gradle", version.ref = "jooq-codegen-gradle-plugin" }
 jooq-meta = { module = "org.jooq:jooq-meta", version.ref = "jooq-codegen-gradle-plugin" }
+protobuf-gradle-plugin = { module = "com.google.protobuf:protobuf-gradle-plugin", version.ref = "protobuf-gradle-plugin" }
 flyway-gradle-plugin = { module = "org.flywaydb:flyway-gradle-plugin", version.ref = "flyway-gradle-plugin" }
 liquibase-gradle-plugin = { module = "org.liquibase:liquibase-gradle-plugin", version.ref = "liquibase-gradle-plugin" }
 liquibase-core = { module = "org.liquibase:liquibase-core", version.ref = "liquibase-core" }
 picocli = { module = "info.picocli:picocli", version.ref = "picocli" }
 dsl-json = { module = "com.dslplatform:dsl-json", version.ref = "dsl-json" }
 vaadin-gradle-plugin = { module = "com.vaadin:vaadin-gradle-plugin", version.ref = "vaadin" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin-gradle-plugin" }
+android-gradle-plugin = { module = "com.android.tools.build:gradle", version.ref = "android-gradle-plugin" }
+javax-activation-api = { module = "javax.activation:javax.activation-api", version.ref = "javax-activation-api" }
+kotlin-compose-compiler-plugin = { module = "org.jetbrains.kotlin:compose-compiler-gradle-plugin", version.ref = "kotlin-gradle-plugin" }
+kotlin-serialization-plugin = { module = "org.jetbrains.kotlin:kotlin-serialization", version.ref = "kotlin-gradle-plugin" }
+compose-gradle-plugin = { module = "org.jetbrains.compose:compose-gradle-plugin", version.ref = "compose-gradle-plugin" }
 vaadin-flow-gradle-plugin = { module = "com.vaadin:flow-gradle-plugin", version.ref = "vaadin" }
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+gradle-errorprone-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version.ref = "gradle-errorprone-plugin" }
 gradle-develocity = { module = "com.gradle.develocity:com.gradle.develocity.gradle.plugin", version.ref = "gradle-develocity" }
+foojay-resolver = { module = "org.gradle.toolchains:foojay-resolver", version.ref = "foojay-resolver" }
 
 # FALLBACK LIBRARIES (used when consumer's version catalog doesn't define them)
 byte-buddy-agent = { module = "net.bytebuddy:byte-buddy-agent", version.ref = "byte-buddy-agent" }
@@ -74,6 +96,14 @@ jsr305 = { module = "com.google.code.findbugs:jsr305", version.ref = "jsr305" }
 junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit-jupiter" }
 junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit-jupiter" }
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
+ktor-client-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
+ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+kotlinx-browser = { module = "org.jetbrains.kotlinx:kotlinx-browser", version.ref = "kotlinx-browser" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activity-compose" }
+batik-transcoder = { module = "org.apache.xmlgraphics:batik-transcoder", version.ref = "batik" }
 slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j" }
 spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "spring-boot" }
 spring-boot-devtools = { module = "org.springframework.boot:spring-boot-devtools", version.ref = "spring-boot" }
@@ -100,7 +130,8 @@ ultima-nexus-jvm-mapper = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins
 ultima-nexus-jvm-serialization = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins-serialization" }
 ultima-nexus-jvm-frontend = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins-frontend" }
 ultima-nexus-jvm-persistence = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins-persistence" }
-
+ultima-nexus-jvm-settings = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins-settings" }
+ultima-nexus-jvm-integration = { module = "dev.daymor.ultima-nexus.jvm.gradle:plugins-integration" }
 [plugins]
 # External plugins
 gradle-plugin-publish = { id = "com.gradle.plugin-publish", version.ref = "gradle-plugin-publish" }

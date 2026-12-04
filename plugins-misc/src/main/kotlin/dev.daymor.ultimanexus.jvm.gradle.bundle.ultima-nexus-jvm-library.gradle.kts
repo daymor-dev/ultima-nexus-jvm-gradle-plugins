@@ -14,7 +14,13 @@
  * limitations under the License.
  */
 
+import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.DependencyScope
+import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.UltimaNexusJvm.CatalogLibrary
 import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.util.CompileOnlyAnnotations
+import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
+import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
 
 /**
  * Plugin: dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-jvm-library
@@ -25,6 +31,13 @@ import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
  * and documentation (auto-detected).
  *
  * For Spring Boot starters and shared libraries with the complete Ultima Nexus toolchain.
+ *
+ * The Ultima Nexus annotation module is exposed through `compileOnlyApi`: a shared library
+ * may declare an application bundle (an annotation of its own composing framework
+ * annotations) or annotated types that another module uses, and that module reads the
+ * framework annotations from this library's class files, so it needs them on its compile
+ * classpath — never on its runtime classpath. Override the coordinate with the
+ * `ultima-nexus-jvm-annotation` version-catalog entry.
  *
  * Usage:
  * ```kotlin
@@ -41,3 +54,11 @@ plugins {
 if (file("antora-playbook.yml").exists()) {
     apply(plugin = PluginIds.Bundle.DOCUMENTATION)
 }
+
+val annotationDep = getLibsCatalogOrNull(project)?.let { getLibraryOrNull(it, CatalogLibrary.ANNOTATION) }
+
+CompileOnlyAnnotations.addTo(
+    project,
+    annotationDep ?: Fallbacks.ULTIMA_NEXUS_JVM_ANNOTATION,
+    DependencyScope.COMPILE_ONLY_API
+)

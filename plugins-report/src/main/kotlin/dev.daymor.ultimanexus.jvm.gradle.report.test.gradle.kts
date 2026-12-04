@@ -41,7 +41,7 @@ val suiteReports = mutableListOf<AggregateTestReport>()
 
 reporting {
     reports {
-        val testAggregateTestReport by getting(AggregateTestReport::class) {
+        val testAggregateTestReport = getByName<AggregateTestReport>("testAggregateTestReport") {
             reportTask { group = "reporting" }
         }
         suiteReports.add(testAggregateTestReport)

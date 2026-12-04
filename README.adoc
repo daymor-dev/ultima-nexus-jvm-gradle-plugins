@@ -15,6 +15,11 @@ image:https://github.com/daymor-dev/ultima-nexus-jvm-gradle-plugins/actions/work
 
 image:https://github.com/codespaces/badge.svg[link="https://codespaces.new/daymor-dev/ultima-nexus-jvm-gradle-plugins?quickstart=1", alt="Open in GitHub Codespaces"]
 
+[NOTE]
+====
+Version 0.9.0. Development is paused for now; the future direction will be announced here.
+====
+
 Reusable Gradle convention plugins for JVM projects with quality checks, testing infrastructure, and publishing support.
 
 == Overview
@@ -225,6 +230,11 @@ Level 4 - Full Bundle:
 ----
 
 
+== Defaults to Know About
+
+Some defaults apply as soon as the plugins are applied: test timeouts (`test.timeout.junit`, `test.timeout.gradle`), JDK toolchain auto-provisioning (`ultimaNexusJvm.toolchain.autoProvision=false` turns it off) and JVM recycling for context-booting test suites (`test.forkEvery`).
+Each is documented, with the property that changes it, in the link:docs/modules/ROOT/pages/changes-and-defaults.adoc[changes and defaults to know about] together with the breaking changes of 0.9.0.
+
 == Dependency Fallbacks
 
 The plugins provide built-in fallback versions for common dependencies when not specified in your version catalog.
@@ -276,8 +286,14 @@ For detailed documentation on each module, see the individual README files:
 |link:plugins-frontend/README.adoc[plugins-frontend]
 |Frontend: Vaadin and htmx rendering backends, each with a framework-neutral feature, a Spring layer, and a framework bundle
 
+|link:plugins-multiplatform/README.adoc[plugins-multiplatform]
+|Multiplatform: One configurable Kotlin Multiplatform target set, JVM toolchain and explicit API mode, plus a framework bundle. Depends on a pre-release Compose Multiplatform until 1.13 is stable
+
 |link:plugins-persistence/README.adoc[plugins-persistence]
 |Persistence: Offline jOOQ codegen, build-time Flyway and Liquibase migration wiring
+
+|link:plugins-transport/README.adoc[plugins-transport]
+|Transport: Protobuf and gRPC stub codegen, with contract extraction from an annotation processor
 
 |link:plugins-integration/README.adoc[plugins-integration]
 |Integration: Compatibility aggregators that co-apply plugins from one classloader (Vaadin + jOOQ shim)

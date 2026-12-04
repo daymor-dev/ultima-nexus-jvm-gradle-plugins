@@ -18,6 +18,7 @@
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectDiscovery
 import java.util.Properties
 
 /**
@@ -29,6 +30,7 @@ import java.util.Properties
  *   - dev.daymor.ultimanexus.jvm.gradle.feature.project-structure
  *   - dev.daymor.ultimanexus.jvm.gradle.feature.git-hooks
  *   - dev.daymor.ultimanexus.jvm.gradle.feature.build-cache
+ *   - dev.daymor.ultimanexus.jvm.gradle.feature.toolchain-resolver
  *   - dev.daymor.ultimanexus.jvm.gradle.report.develocity
  *
  * Included plugins (conditional):
@@ -58,6 +60,9 @@ import java.util.Properties
  *   - Auto-discovers and includes all subprojects (project-structure)
  *   - Enables TYPESAFE_PROJECT_ACCESSORS (project-structure)
  *   - Installs Git pre-commit hooks running qualityCheck (git-hooks)
+ *   - Downloads a JDK when none on the machine matches a module's declared toolchain,
+ *     so a host carrying only one JDK can still build a module that asks for another
+ *     (toolchain-resolver)
  *   - Auto-configures Maven Central publishing when publish plugins are detected
  *   - Automatic plugin version resolution
  */
@@ -86,10 +91,21 @@ pluginManagement {
     }
 }
 
+if (settings.providers.gradleProperty(PropertyKeys.Repositories.INCLUDE_GOOGLE).orNull?.toBoolean() != false) {
+    settings.pluginManagement.repositories.apply {
+        google {
+            content {
+                Defaults.Repositories.GOOGLE_GROUP_PATTERNS.forEach { includeGroupByRegex(it) }
+            }
+        }
+    }
+}
+
 plugins {
     id("dev.daymor.ultimanexus.jvm.gradle.feature.project-structure")
     id("dev.daymor.ultimanexus.jvm.gradle.feature.git-hooks")
     id("dev.daymor.ultimanexus.jvm.gradle.feature.build-cache")
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.toolchain-resolver")
     id("dev.daymor.ultimanexus.jvm.gradle.report.develocity")
 }
 
@@ -106,15 +122,8 @@ private val depth = settings.providers.gradleProperty(PropertyKeys.Build.PROJECT
     .get()
     .toInt()
 
-fun detectPublishUsage(): Boolean {
-    return rootDir.walk()
-        .maxDepth(depth)
-        .filter { it.name == "build.gradle.kts" }
-        .any { file ->
-            val content = file.readText()
-            PUBLISH_PATTERNS.any { pattern -> content.contains(pattern) }
-        }
-}
+fun detectPublishUsage(): Boolean =
+    ProjectDiscovery.buildFileMentions(providers, layout.rootDirectory, depth, PUBLISH_PATTERNS)
 
 if (detectPublishUsage()) {
     apply(plugin = PluginIds.Feature.PUBLISH_MAVEN_CENTRAL)

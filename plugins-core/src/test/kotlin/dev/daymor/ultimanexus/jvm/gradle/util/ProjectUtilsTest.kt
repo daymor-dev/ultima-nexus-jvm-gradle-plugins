@@ -45,6 +45,20 @@ class ProjectUtilsTest {
         }
 
         @Test
+        fun `hidden directory is excluded without a pattern`() {
+            val result = ProjectUtils.isExcluded(".claude", ".claude", emptyList())
+
+            assertThat(result).isTrue()
+        }
+
+        @Test
+        fun `hidden root directory is not excluded`() {
+            val result = ProjectUtils.isExcluded("", ".checkout", emptyList())
+
+            assertThat(result).isFalse()
+        }
+
+        @Test
         fun `wildcard prefix pattern matches suffix`() {
             val result = ProjectUtils.isExcluded("my-gradle-plugins", "my-gradle-plugins", listOf("*-gradle-plugins"))
 

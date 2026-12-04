@@ -199,7 +199,7 @@ class SnippetFixFormatterStepTest {
                  * A simple class.
                  *
                  * @author Malcolm Rozé
-                 * @since 0.2.0
+                 * @since 0.9.0
                  */
                 public class Simple {}
             """.trimIndent()

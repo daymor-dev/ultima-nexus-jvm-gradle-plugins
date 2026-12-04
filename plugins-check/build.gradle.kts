@@ -33,6 +33,5 @@ testing.suites.named<JvmTestSuite>("test") {
     dependencies {
         implementation(libs.junit.jupiter.params)
         implementation(libs.assertj.core)
-        implementation(libs.mockk)
     }
 }

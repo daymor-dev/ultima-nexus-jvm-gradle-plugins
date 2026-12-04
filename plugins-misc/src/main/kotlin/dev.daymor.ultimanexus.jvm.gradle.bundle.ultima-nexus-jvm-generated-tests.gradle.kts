@@ -15,6 +15,8 @@
  */
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.DependencyScope
+import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.util.AnnotationDrivenDependencyAdvice
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.UltimaNexusJvm.CatalogLibrary
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
@@ -91,7 +93,7 @@ dependencies {
         dependency(CatalogLibrary.STARTER_INTEGRATION_TEST, Fallbacks.ULTIMA_NEXUS_JVM_STARTER_INTEGRATION_TEST)
     )
 
-    add("functionalTestRuntimeOnly", testBase)
+    add("functionalTestImplementation", testBase)
     add(
         "functionalTestImplementation",
         dependency(CatalogLibrary.STARTER_FUNCTIONAL_TEST, Fallbacks.ULTIMA_NEXUS_JVM_STARTER_FUNCTIONAL_TEST)
@@ -111,11 +113,15 @@ private fun Test.scanGeneratedClasses() {
     testClassesDirs += mainClassesDirs
 }
 
+private val contextGroupingOrderer =
+    "dev.daymor.ultimanexus.jvm.test.functional.spring.ContextConfigurationClassOrderer"
+
 private fun wireGeneratedTier(taskName: String, pattern: String) =
     tasks.named<Test>(taskName) {
         scanGeneratedClasses()
         include(pattern)
         useJUnitPlatform()
+        systemProperty("junit.jupiter.testclass.order.default", contextGroupingOrderer)
     }
 
 tasks.named<Test>("test") {
@@ -127,15 +133,44 @@ tasks.named<Test>("test") {
 wireGeneratedTier("integrationTest", "**/*IT.class")
 wireGeneratedTier("functionalTest", "**/*FT.class")
 
-private val generatedMainSources = layout.buildDirectory.dir("generated/sources/annotationProcessor/java/main")
-
-sourceSets.named("performanceTest") { java.srcDir(files(generatedMainSources).builtBy("compileJava")) }
+sourceSets.named("performanceTest") {
+    java.srcDir(
+        tasks.named<JavaCompile>("compileJava").flatMap { compile ->
+            compile.options.generatedSourceOutputDirectory
+        },
+    )
+}
 
 tasks.named<JavaCompile>("compilePerformanceTestJava") {
     include("**/*PT.java")
     classpath += mainClassesDirs
 }
 
+plugins.withId("com.google.devtools.ksp") {
+    sourceSets.named("performanceTest") {
+        java.srcDir(
+            files(layout.buildDirectory.dir("generated/ksp/main/java"))
+                .builtBy(provider { tasks.named("kspKotlin").get() }),
+        )
+    }
+}
+
 private val handWrittenPerformanceTestJava = layout.projectDirectory.dir("src/performanceTest/java").asFile
 tasks.named<Checkstyle>("checkstylePerformanceTest") { setSource(handWrittenPerformanceTestJava) }
 tasks.named<Pmd>("pmdPerformanceTest") { setSource(handWrittenPerformanceTestJava) }
+
+plugins.withId(PluginIds.Check.DEPENDENCIES) {
+    val generatedSuiteLibraries = listOf(
+        "org.assertj:assertj-core",
+        "org.mockito:mockito-core",
+        "org.mockito:mockito-junit-jupiter",
+    )
+    val analysis = extensions.findByName("dependencyAnalysis")
+    AnnotationDrivenDependencyAdvice.apply(
+        analysis,
+        generatedSuiteLibraries,
+        emptyList(),
+        listOf("dev.daymor.ultimanexus.jvm:processor-java-spring-test"),
+    )
+    AnnotationDrivenDependencyAdvice.excludeIncorrectConfiguration(analysis, generatedSuiteLibraries)
+}

@@ -28,6 +28,9 @@ Each plugin wires only the underlying tool and exposes a configurable location, 
 
 |`dev.daymor.ultimanexus.jvm.gradle.feature.liquibase`
 |Liquibase build-time tasks (`update`, `status`, …) on a configurable changelog file
+
+|`dev.daymor.ultimanexus.jvm.gradle.feature.migration-lock`
+|Append-only generated migration versions through a committed `migrations.lock`
 |===
 
 == Installation
@@ -43,6 +46,7 @@ ultima-nexus-plugins = "latest.release"
 ultimanexus-jvm-feature-jooq-codegen = { id = "dev.daymor.ultimanexus.jvm.gradle.feature.jooq-codegen", version.ref = "ultima-nexus-plugins" }
 ultimanexus-jvm-feature-flyway = { id = "dev.daymor.ultimanexus.jvm.gradle.feature.flyway", version.ref = "ultima-nexus-plugins" }
 ultimanexus-jvm-feature-liquibase = { id = "dev.daymor.ultimanexus.jvm.gradle.feature.liquibase", version.ref = "ultima-nexus-plugins" }
+ultimanexus-jvm-feature-migration-lock = { id = "dev.daymor.ultimanexus.jvm.gradle.feature.migration-lock", version.ref = "ultima-nexus-plugins" }
 ----
 
 == jOOQ Codegen Plugin
@@ -75,6 +79,12 @@ Applies `org.jooq.jooq-codegen-gradle`, adds the offline `DDLDatabase` wiring, a
 
 A project whose schema is itself produced at build time (for example by an annotation processor that emits migrations) generates that SQL into a directory first and points `scriptsDir` at it. The plugin stays unaware of how the SQL was produced.
 
+When the SQL is emitted by the project's own annotation processor, set `schemaFromAnnotationProcessor`. An `extractJooqSchema` task runs the processor over the main source set with `-proc:only` into `build/generated-jooq-schema`, `scriptsDir` defaults to the emitted migrations, and the codegen depends on the task.
+
+The processor's schema pass runs before the jOOQ tables exist, so a hand-written class that uses a type the full build generates (a repository, the jOOQ tables) does not resolve in it. Those errors -- javac's "cannot find symbol" and "package does not exist" -- are expected: they are written to `build/generated-jooq-schema/javac-diagnostics.txt` and shown at `--info`, and the normal compile still fails on a symbol that is genuinely missing. The pass fails the build on any other compile error (a syntax error, an error the processor reports), on a processor that throws, and when it emits no `.sql` file.
+
+The pass runs javac through the `javax.tools` API in a worker process on the project's Java toolchain, the same pass the protobuf codegen's `extractProtoSchema` runs. Its worker heap is Gradle's worker default; set `extractJooqSchema { workerMaxHeapSize = "1g" }` to raise it.
+
 === Configuration
 
 [cols="2,2,3"]
@@ -96,6 +106,18 @@ A project whose schema is itself produced at build time (for example by an annot
 |`forcedType { … }`
 |—
 |Repeatable forced-type override (matcher plus `name` or `userType` + `converter`)
+
+|`schemaFromAnnotationProcessor`
+|`false`
+|Runs the `extractJooqSchema` pass before codegen, for a project whose SQL its own annotation processor emits
+
+|`schemaProcessorOption`
+|—
+|The `-A` option selecting the processor's schema-only pass (without the `-A`)
+
+|`schemaResourcePath`
+|`classes/META-INF/db`
+|Where inside `build/generated-jooq-schema` the emitted SQL lands
 |===
 
 == Flyway Plugin
@@ -137,6 +159,9 @@ The target database is supplied through the standard Flyway extension (`flyway {
 == Liquibase Plugin
 
 Wires Liquibase's build-time tasks to a changelog file, and orders every Liquibase task after `compileJava`. Liquibase core and picocli are added to the `liquibaseRuntime` configuration automatically; the consumer adds its JDBC driver.
+
+.Licence
+NOTE: `liquibase-core` is resolved from Maven Central into the consuming build; this plugin set does not bundle or redistribute it. Since version 5.0 Liquibase Community is licensed under the Functional Source License 1.1 with an Apache-2.0 future licence (FSL-1.1-ALv2), not Apache-2.0: it is source-available and not OSI-approved open source. Running it in development, test and production is permitted; the FSL excludes only a competing commercial use, such as offering Liquibase itself as a product or service. Each release converts to Apache-2.0 two years after it ships. The last Apache-2.0 line, 4.33.0, no longer receives security fixes, so this plugin uses the supported 5.x line. The Liquibase Gradle plugin (Apache-2.0) requires Liquibase core on the build classpath, so the core is not optional here. A build that must not use FSL-licensed code does not apply this plugin and uses the Flyway plugin instead. Sources: https://docs.liquibase.com/community/release-notes/5-0, https://fsl.software/ (checked 2026-11-26).
 
 === Usage
 

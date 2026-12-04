@@ -16,7 +16,9 @@
 
 package dev.daymor.ultimanexus.jvm.gradle
 
+import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.test.GradleProjectFixture
 import dev.daymor.ultimanexus.jvm.gradle.test.taskSucceeded
 import org.assertj.core.api.Assertions.assertThat
@@ -115,6 +117,30 @@ class PluginSmokeTest {
             val result = fixture().help()
 
             assertThat(result.taskSucceeded(":help")).isTrue()
+        }
+
+        @Test
+        fun `exposes the generated multiplatform client as a variant when a client module is named`() {
+            fixture()
+                .withSettings("rootProject.name = \"test-project\"\ninclude(\"client\")")
+                .withSubproject("client", "")
+                .withBuildScript(
+                    """
+                    plugins {
+                        id("${PluginIds.Bundle.ULTIMA_NEXUS_JVM_APPLICATION}")
+                    }
+                    """.trimIndent()
+                )
+                .withProperties(
+                    "groupId" to "com.example.test",
+                    PropertyKeys.Multiplatform.CLIENT_PROJECT to ":client",
+                )
+
+            val result = fixture().build("outgoingVariants", "--variant", Defaults.UltimaNexusJvm.KMP_SOURCES_ELEMENTS)
+
+            assertThat(result.output)
+                .contains(Defaults.UltimaNexusJvm.KMP_SOURCES_USAGE)
+                .contains(Defaults.UltimaNexusJvm.KMP_GENERATED_SOURCES_PATH)
         }
     }
 

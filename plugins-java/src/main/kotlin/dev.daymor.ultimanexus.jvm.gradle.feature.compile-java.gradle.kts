@@ -16,7 +16,9 @@
 
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
+import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyAsBoolean
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyAsInt
 
 /**
@@ -34,6 +36,8 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyAsInt
  *     jdkVersion=21
  *
  * Default JDK version: 25
+ *
+ * Error Prone with NullAway is opt-in (`errorprone.enabled=true`, off by default), see feature.error-prone.
  */
 plugins {
     java
@@ -76,11 +80,17 @@ tasks {
         filePermissions { unix("0664") }
         dirPermissions { unix("0775") }
     }
-    named("qualityCheck") { dependsOn(tasks.withType<JavaCompile>()) }
-    named("qualityGate") { dependsOn(tasks.withType<JavaCompile>()) }
+    val qualityCompileTasks = withType<JavaCompile>().matching { !it.name.contains("Aot") }
+    named("qualityFast") { dependsOn(qualityCompileTasks) }
+    named("qualityCheck") { dependsOn(qualityCompileTasks) }
+    named("qualityGate") { dependsOn(qualityCompileTasks) }
     buildDependents { group = "other" }
     buildNeeded { group = "other" }
     jar { group = "other" }
 }
 
 sourceSets.all { tasks.named(classesTaskName) { group = null } }
+
+if (project.findPropertyAsBoolean(PropertyKeys.ErrorProne.ENABLED, false)) {
+    apply(plugin = PluginIds.Feature.ERROR_PRONE)
+}

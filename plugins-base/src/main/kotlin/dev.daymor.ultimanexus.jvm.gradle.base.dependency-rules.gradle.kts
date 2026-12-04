@@ -16,6 +16,7 @@
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectLayout
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyAsBoolean
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
 
@@ -59,16 +60,14 @@ val platformPath = dependencyRules.platformPath.get()
 val aggregationPath = dependencyRules.aggregationPath.get()
 val autoConsume = dependencyRules.autoConsumePlatform.get()
 
-val platformProject = if (platformPath != project.path && platformPath != aggregationPath) {
-    rootProject.findProject(platformPath)
-} else {
-    null
-}
+val hasPlatformProject = platformPath != project.path &&
+    platformPath != aggregationPath &&
+    ProjectLayout.directoryOf(project, platformPath) != null
 
 pluginManager.withPlugin("java") {
-    if (platformProject != null) {
+    if (hasPlatformProject) {
         if (autoConsume) {
-            val targetConfigs = listOf("implementation", "api")
+            val targetConfigs = listOf("implementation", "api", "annotationProcessor")
             configurations.matching { it.name in targetConfigs }.configureEach {
                 project.dependencies.add(name, project.dependencies.platform(project.dependencies.project(mapOf("path" to platformPath))))
             }

@@ -17,6 +17,8 @@
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.settings.ProjectLifecycleActions
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectDiscovery
 
 /**
  * Settings plugin for Gradle composite build projects (like plugin development).
@@ -42,7 +44,9 @@ import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
  * ```
  */
 
-val isRootProject = file("gradle/libs.versions.toml").exists()
+fun textOf(path: String) = providers.fileContents(layout.rootDirectory.file(path)).asText
+
+val isRootProject = textOf("gradle/libs.versions.toml").isPresent
 
 val sharedGradlePath = if (isRootProject) {
     "gradle/"
@@ -52,10 +56,10 @@ val sharedGradlePath = if (isRootProject) {
         .get()
 }
 
-val sharedPropsFile = file("${sharedGradlePath}shared.properties")
+val sharedPropsText = textOf("${sharedGradlePath}shared.properties")
 val sharedProps = java.util.Properties()
-if (sharedPropsFile.exists()) {
-    sharedPropsFile.inputStream().use { sharedProps.load(it) }
+if (sharedPropsText.isPresent) {
+    sharedProps.load(java.io.StringReader(sharedPropsText.get()))
 
     sharedProps.forEach { key, value ->
         if (key.toString().startsWith("org.gradle.")) {
@@ -64,18 +68,25 @@ if (sharedPropsFile.exists()) {
     }
 }
 
-gradle.beforeProject {
-    sharedProps.forEach { key, value ->
-        val keyStr = key.toString()
-        if (!keyStr.startsWith("org.gradle.") && !project.hasProperty(keyStr)) {
-            project.extensions.extraProperties[keyStr] = value.toString()
-        }
-    }
-}
+gradle.lifecycle.beforeProject(
+    ProjectLifecycleActions.ShareProperties(
+        sharedProps.entries
+            .map { it.key.toString() to it.value.toString() }
+            .filterNot { it.first.startsWith("org.gradle.") }
+            .toMap(java.util.LinkedHashMap())
+    )
+)
 
 dependencyResolutionManagement {
     repositories {
         gradlePluginPortal()
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
     }
     if (!isRootProject) {
         versionCatalogs {
@@ -98,13 +109,13 @@ if (!isRootProject) {
 if (isRootProject) {
     val prefix = providers.gradleProperty(PropertyKeys.Build.COMPOSITE_BUILD_PREFIX).orNull
 
-    rootDir.listFiles()
-        ?.filter { dir ->
-            dir.isDirectory &&
-                (prefix == null || dir.name.startsWith(prefix)) &&
-                file("${dir.name}/settings.gradle.kts").exists()
-        }
-        ?.forEach { includeBuild(it.name) }
+    ProjectDiscovery.directories(
+        providers,
+        layout.rootDirectory,
+        depth = 1,
+        marker = "settings.gradle.kts",
+        namePrefix = prefix
+    ).forEach { includeBuild(it) }
 }
 
 rootProject.name = providers.gradleProperty(PropertyKeys.Identity.ROOT_PROJECT_NAME).get()

@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+import dev.daymor.ultimanexus.jvm.gradle.util.CentralBundles
+
 tasks.register("build") {
     group = "composite"
     description = "Build all included builds"
@@ -46,8 +48,32 @@ tasks.register("clean") {
 
 tasks.register("publish") {
     group = "composite"
-    description = "Publish all included builds to Gradle Plugin Portal"
+    description = "Publish all included builds to the Gradle Plugin Portal (publishPlugins)"
     dependsOn(gradle.includedBuilds.map { it.task(":publishPlugins") })
+}
+
+val centralStaging = layout.buildDirectory.dir("central-staging")
+
+tasks.register<Delete>("cleanCentralStaging") {
+    group = "composite"
+    description = "Delete the Maven Central staging directory"
+    delete(centralStaging)
+}
+
+tasks.register("publishToCentralStaging") {
+    group = "composite"
+    description = "Write the signed publications of all included builds to build/central-staging (needs signingKey)"
+    dependsOn(gradle.includedBuilds.map { it.task(":publishAllPublicationsToCentralStagingRepository") })
+}
+
+val bundleVersion = providers.fileContents(layout.projectDirectory.file("gradle/shared.properties")).asText.map { text ->
+    text.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("version") }
+        ?.substringAfter('=')?.trim().orEmpty()
+}
+
+CentralBundles.register(project, fileTree(centralStaging), name = "centralBundle", onlyVersion = bundleVersion.get()).configure {
+    description = "Zip the staged publications of this version into the Maven Central Portal bundle(s)"
+    dependsOn("publishToCentralStaging")
 }
 
 tasks.register("testClasses") {

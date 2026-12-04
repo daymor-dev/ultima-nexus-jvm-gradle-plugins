@@ -1,0 +1,160 @@
+= Error Prone with NullAway
+:description: Opt-in Error Prone and NullAway on the Java compile task: how to enable it, every property, the JDK flags, generated code, -Werror and the measured cost.
+:toc: left
+:toclevels: 3
+
+https://errorprone.info[Error Prone] is a compiler plugin that reports bug patterns while `javac` compiles.
+https://github.com/uber/NullAway[NullAway] is an Error Prone check that proves that no `null` reaches a place that does not accept it.
+Together they are the compile-time null safety that JSpecify annotations (the xref:java-plugins.adoc[`jspecify` plugins]) describe.
+
+The option is **off by default**.
+A build that does not set `errorprone.enabled` has no `errorprone` configuration, no extra dependency and the same compiler arguments as before.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.error-prone`
+
+== Enable it
+
+[source,properties]
+----
+# gradle.properties
+errorprone.enabled = true
+errorprone.nullaway.annotatedPackages = com.example
+----
+
+The compile plugin (`feature.compile-java`, part of every Java bundle) applies `feature.error-prone` when the property is `true`.
+Applying `feature.error-prone` yourself is the same opt-in; the property is then not needed.
+
+NullAway must be told which code to check: either `errorprone.nullaway.annotatedPackages` (comma-separated package prefixes) or `errorprone.nullaway.onlyNullMarked=true` (only code in a JSpecify `@NullMarked` scope), never both and never neither.
+Without either the build fails when the compile task is configured and names both properties, or `errorprone.nullaway.severity=off` to run Error Prone without NullAway.
+
+== Properties
+
+Every property can be set in `gradle.properties` or with `-P`; the extension `errorProneConfig { ... }` sets the same values in the build script and wins over the property.
+
+[cols="3,1,4"]
+|===
+|Property |Default |Meaning
+
+|`errorprone.enabled`
+|`false`
+|Applies the plugin from the compile plugin.
+
+|`errorprone.nullaway.severity`
+|`error`
+|`off`, `warn` or `error`. `off` does not even put NullAway on the compiler's processor path.
+
+|`errorprone.nullaway.annotatedPackages`
+|none
+|Package prefixes NullAway checks (`AnnotatedPackages`).
+
+|`errorprone.nullaway.onlyNullMarked`
+|`false`
+|Check only `@NullMarked` code (`OnlyNullMarked`).
+
+|`errorprone.nullaway.jspecifyMode`
+|`false`
+|NullAway's https://github.com/uber/NullAway/wiki/JSpecify-Support[JSpecify mode]. NullAway still labels it under development (false positives are possible, generics are not fully covered), so it is not the default. On a compiler older than JDK 22 the plugin adds the required `-XDaddTypeAnnotationsToSymbol=true`; use an OpenJDK build such as Temurin or Zulu for that case.
+
+|`errorprone.builtinWarnings`
+|`off`
+|What happens to Error Prone's own checks that default to warning: `off` disables them (`-XepDisableAllWarnings`), `warn` reports them, `error` reports them and lets `-Werror` fail the build. The checks that are errors by default always run.
+
+|`errorprone.testCode`
+|`false`
+|Also run Error Prone's own checks (never NullAway) on the other source sets (test, integration test). By default only the `main` compile task is analysed.
+
+|`errorprone.excludedPaths`
+|`.*/build/generated/.*`
+|Regular expression of source file paths Error Prone skips (`-XepExcludedPaths`).
+
+|`errorprone.version`
+|`2.51.0`
+|Error Prone (`error_prone_core`).
+
+|`errorprone.nullaway.version`
+|`0.14.2`
+|NullAway.
+|===
+
+Versions are pinned, never dynamic: a new Error Prone release adds checks, and the Error Prone plugin documentation warns against `latest.release` for that reason.
+
+== Interplay with `-Werror` and the other quality tools
+
+The compile conventions pass `-Werror -Xlint:all,...`.
+`javac` counts an Error Prone warning like any other warning, so a check reported as a warning would fail the build under `-Werror`, which is `error` by another name.
+The policy is therefore one rule, applied per compile task:
+
+[cols="2,3"]
+|===
+|Settings |Result
+
+|NullAway `error`, `builtinWarnings=off` (the defaults when enabled)
+|`-Werror` stays. NullAway and the checks that are errors by default fail the build; javac lint warnings stay fatal; no Error Prone release can add a fatal warning.
+
+|`builtinWarnings=error`
+|`-Werror` stays and every Error Prone warning fails the build.
+
+|NullAway `warn` or `builtinWarnings=warn`
+|`-Werror` is removed from that compile task so the findings are reported without failing. javac lint warnings are then reported but no longer fatal. Use it to adopt the checks, then move to `error`.
+|===
+
+A build that did not opt in keeps `-Werror` unchanged.
+Checkstyle, PMD and SpotBugs run on sources and class files after compilation and are not affected; Error Prone's output is the compiler's output, so it also appears in the arguments `exportQualityTools` records for the compile task.
+
+== Generated code
+
+Annotation processor output (MapStruct, Lombok-generated delegates, jOOQ, the framework's processors) is not analysed:
+
+* `errorprone.excludedPaths` skips every file under `build/generated`, where Gradle puts annotation processor output.
+* `disableWarningsInGeneratedCode` is on for classes annotated `@Generated`, and NullAway treats `@Generated` classes as unannotated (`TreatGeneratedAsUnannotated`), which covers generators that write outside `build/generated`.
+* NullAway skips `@lombok.Generated` classes by default (Lombok 1.18.34 and later add the annotation).
+
+`ErrorPronePluginTest` compiles a real annotation processor whose output contains a violation and checks that it is not flagged, and that the same file is flagged when the exclusion pattern matches nothing.
+
+== JDK and compiler flags
+
+Error Prone 2.43 and later run on JDK 21 or later (https://errorprone.info/docs/installation[installation guide]); this repository's default compiler is JDK 25.
+The plugin fails at configuration with a clear message when `jdkVersion` is below 21; `options.release` still produces older bytecode.
+The `net.ltgt.errorprone` Gradle plugin (5.1.1) does the compiler wiring: it forks the compiler and passes the `--add-exports` and `--add-opens` flags of JEP 396 (`jdk.compiler/com.sun.tools.javac.{api,file,main,model,parser,processing,tree,util}` exported, `code` and `comp` opened), `-XDcompilePolicy=simple` and `--should-stop=ifError=FLOW`, so none of them is set here.
+The compile conventions already fork the compiler.
+
+== Isolated Projects and the configuration cache
+
+Everything is per project and uses lazy providers.
+`IsolatedProjectsErrorProneTest` builds a two-project build with the option on under `-Dorg.gradle.unsafe.isolated-projects=true --configuration-cache`, reuses the cache entry on the second run and fails on any reported violation.
+
+== Cost
+
+The cost is measured on a Spring Boot backend application (`:app:compileJava`, 681 main sources, JDK 25), clean compile, `--no-build-cache`, through the build queue.
+
+Measured on 2026-10-23 on an idle host (16 cores, load average 0.24 at the start of the first run; the load average rises to 2.2 to 3.9 during the runs because of the measured builds themselves, one build at a time through the build queue).
+Time of the `:app:compileJava` task from Gradle's `--profile` report, in seconds, for `./gradlew :app:compileJava --rerun-tasks --no-build-cache --max-workers=1 --profile` on a checkout of the application's main branch, four runs per setting in a row.
+Error Prone "on" is `errorprone.enabled=true`, `errorprone.nullaway.annotatedPackages=com.example.app`, `errorprone.nullaway.severity=warn` and `errorprone.builtinWarnings=warn`, so every check runs (the most expensive setting).
+Run 1 starts a cold Gradle daemon and is listed separately; the median is over runs 2 to 4 with a warm daemon.
+
+[cols="1,1,1,1,1,1"]
+|===
+|Error Prone |Run 1 (cold) |Run 2 |Run 3 |Run 4 |Median of runs 2 to 4
+
+|off
+|14.2
+|8.1
+|7.4
+|8.0
+|8.0
+
+|on
+|21.1
+|13.6
+|13.6
+|13.8
+|13.6
+|===
+
+The spread inside a setting is small (7.4 to 8.1 s off, 13.6 to 13.8 s on), so the difference is real: with all checks on and NullAway at `warn`, the compile task takes about 5.6 s (70%) longer on this 681-source module, and about 7 s longer on a cold daemon.
+This is more than NullAway's own statement of less than 10% overhead for NullAway alone; the built-in Error Prone checks add the rest.
+Measure on your own machine before turning it on in CI.
+
+== Sources checked
+
+Read on 2026-10-23: the https://errorprone.info/docs/installation[Error Prone installation guide] and https://errorprone.info/docs/flags[flags], the https://github.com/tbroyer/gradle-errorprone-plugin[net.ltgt.errorprone README] (5.1.1 is the latest on the Gradle plugin portal, tested against every Gradle minor since 7.1), the https://github.com/uber/NullAway[NullAway README], its https://github.com/uber/NullAway/wiki/Configuration[configuration] and https://github.com/uber/NullAway/wiki/JSpecify-Support[JSpecify] pages (NullAway 0.14.2, 2026-09-25; Error Prone 2.51.0 published 2026-10-22 on Maven Central).

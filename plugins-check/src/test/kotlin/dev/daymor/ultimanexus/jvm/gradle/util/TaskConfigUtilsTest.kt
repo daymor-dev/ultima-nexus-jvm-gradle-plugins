@@ -16,6 +16,8 @@
 
 package dev.daymor.ultimanexus.jvm.gradle.util
 
+import dev.daymor.ultimanexus.jvm.gradle.util.TaskConfigUtils.addToQualityFast
+import dev.daymor.ultimanexus.jvm.gradle.util.TaskConfigUtils.addToQualityFastAndGates
 import dev.daymor.ultimanexus.jvm.gradle.util.TaskConfigUtils.addToQualityGates
 import dev.daymor.ultimanexus.jvm.gradle.util.TaskConfigUtils.configureAllCheckTasksWithJavaPlugin
 import org.gradle.api.DefaultTask
@@ -59,6 +61,62 @@ class TaskConfigUtilsTest {
 
             val qualityGateDeps = project.tasks.named("qualityGate").get().dependsOn
             assertThat(qualityGateDeps.map { it.toString() }).anyMatch { it.contains("myCheckTask") }
+        }
+    }
+
+    @Nested
+    inner class AddToQualityFastTests {
+
+        private fun lifecycleProject() =
+            ProjectBuilder.builder().withProjectDir(tempDir).build().also {
+                listOf("qualityFast", "qualityCheck", "qualityGate", "myCheckTask").forEach { name -> it.tasks.register(name) }
+            }
+
+        private fun depsOf(project: org.gradle.api.Project, name: String) =
+            project.tasks.named(name).get().taskDependencies.getDependencies(null).map { it.name }
+
+        @Test
+        fun `addToQualityFast only wires qualityFast`() {
+            val project = lifecycleProject()
+
+            project.addToQualityFast("myCheckTask")
+
+            assertThat(depsOf(project, "qualityFast")).containsExactly("myCheckTask")
+            assertThat(depsOf(project, "qualityCheck")).isEmpty()
+            assertThat(depsOf(project, "qualityGate")).isEmpty()
+        }
+
+        @Test
+        fun `addToQualityFastAndGates wires fast, check and gate`() {
+            val project = lifecycleProject()
+
+            project.addToQualityFastAndGates("myCheckTask")
+
+            assertThat(depsOf(project, "qualityFast")).containsExactly("myCheckTask")
+            assertThat(depsOf(project, "qualityCheck")).containsExactly("myCheckTask")
+            assertThat(depsOf(project, "qualityGate")).containsExactly("myCheckTask")
+        }
+
+        @Test
+        fun `configureAllCheckTasksWithJavaPlugin wires qualityFast only on request`() {
+            val project = lifecycleProject()
+            project.tasks.register("checkMain", TestCheckTask::class.java)
+
+            project.configureAllCheckTasksWithJavaPlugin<TestCheckTask>(addToFast = true)
+            project.plugins.apply(JavaPlugin::class.java)
+
+            assertThat(depsOf(project, "qualityFast")).contains("checkMain")
+        }
+
+        @Test
+        fun `configureAllCheckTasksWithJavaPlugin keeps qualityFast empty by default`() {
+            val project = lifecycleProject()
+            project.tasks.register("checkMain", TestCheckTask::class.java)
+
+            project.configureAllCheckTasksWithJavaPlugin<TestCheckTask>()
+            project.plugins.apply(JavaPlugin::class.java)
+
+            assertThat(depsOf(project, "qualityFast")).doesNotContain("checkMain")
         }
     }
 

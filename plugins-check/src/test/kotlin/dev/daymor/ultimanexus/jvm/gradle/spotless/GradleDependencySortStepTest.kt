@@ -332,6 +332,115 @@ class GradleDependencySortStepTest {
     }
 
     @Nested
+    inner class Comments {
+
+        @Test
+        fun `keeps a comment with the dependency it documents when sorting reorders the block`() {
+            val input = """
+                dependencies {
+                    // why the runtime driver is needed
+                    runtimeOnly(libs.h2)
+                    api(libs.commons)
+                }
+            """.trimIndent()
+            val expected = """
+                dependencies {
+                    api(libs.commons)
+                    // why the runtime driver is needed
+                    runtimeOnly(libs.h2)
+                }
+            """.trimIndent()
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+
+        @Test
+        fun `keeps every line of a multi-line comment`() {
+            val input = """
+                dependencies {
+                    // first line
+                    // second line
+                    implementation(libs.guava)
+                }
+            """.trimIndent()
+
+            assertThat(format(input)).isEqualTo(input)
+        }
+
+        @Test
+        fun `keeps a trailing comment that documents no dependency`() {
+            val input = """
+                dependencies {
+                    implementation(libs.guava)
+                    // a note left at the end of the block
+                }
+            """.trimIndent()
+            val expected = """
+                dependencies {
+                    // a note left at the end of the block
+                    implementation(libs.guava)
+                }
+            """.trimIndent()
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+    }
+
+    @Nested
+    inner class ConfigurationBlocks {
+
+        @Test
+        fun `moves a dependency's exclusion block together with it`() {
+            val input = """
+                dependencies {
+                    // the parser, without its javax model
+                    implementation(libs.parser) {
+                        exclude(group = "io.swagger.core.v3", module = "swagger-core")
+                    }
+                    api(libs.models)
+                    compileOnly(libs.jspecify)
+                }
+            """.trimIndent()
+            val expected = """
+                dependencies {
+                    api(libs.models)
+                    // the parser, without its javax model
+                    implementation(libs.parser) {
+                        exclude(group = "io.swagger.core.v3", module = "swagger-core")
+                    }
+                    compileOnly(libs.jspecify)
+                }
+            """.trimIndent()
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+
+        @Test
+        fun `keeps a nested block whole`() {
+            val input = """
+                dependencies {
+                    runtimeOnly(libs.driver)
+                    implementation(libs.parser) {
+                        version { strictly("2.1.34") }
+                        because("the javax model clashes")
+                    }
+                }
+            """.trimIndent()
+            val expected = """
+                dependencies {
+                    implementation(libs.parser) {
+                        version { strictly("2.1.34") }
+                        because("the javax model clashes")
+                    }
+                    runtimeOnly(libs.driver)
+                }
+            """.trimIndent()
+
+            assertThat(format(input)).isEqualTo(expected)
+        }
+    }
+
+    @Nested
     inner class Serialization {
 
         @Test

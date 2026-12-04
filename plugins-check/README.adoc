@@ -14,7 +14,8 @@ The `plugins-check` module provides comprehensive code quality tools:
 * **Spotless**: Code formatting (Java and Gradle files)
 * **Dependency Analysis**: Unused/misused dependency detection
 
-All plugins integrate with the `qualityCheck` and `qualityGate` lifecycle tasks from plugins-base.
+All plugins integrate with the `qualityFast`, `qualityCheck` and `qualityGate` lifecycle tasks from plugins-base; formatting fixes run through `qualityFix`.
+Note: `qualityGate` no longer runs `spotlessApply` (it uses `spotlessCheck`); run `qualityFix` to reformat. See the check plugins page in the documentation.
 
 == Configuration Resolution
 
@@ -49,6 +50,12 @@ To override with custom configuration, simply set the appropriate property in yo
 
 |`dev.daymor.ultimanexus.jvm.gradle.check.format-gradle`
 |Gradle script formatting with Spotless
+
+|`dev.daymor.ultimanexus.jvm.gradle.check.quality-export`
+|Exports the Checkstyle, PMD, SpotBugs and javac setup to one JSON file (`exportQualityTools`)
+
+|`dev.daymor.ultimanexus.jvm.gradle.check.format-kotlin`
+|Kotlin source formatting with Spotless and ktfmt, with the licence header
 
 |`dev.daymor.ultimanexus.jvm.gradle.check.format-gradle.root`
 |Root project Gradle script formatting
@@ -85,6 +92,7 @@ ultimanexus-jvm-check-pmd = { id = "dev.daymor.ultimanexus.jvm.gradle.check.pmd"
 ultimanexus-jvm-check-spotbugs = { id = "dev.daymor.ultimanexus.jvm.gradle.check.spotbugs", version.ref = "ultima-nexus-plugins" }
 ultimanexus-jvm-check-format-java = { id = "dev.daymor.ultimanexus.jvm.gradle.check.format-java", version.ref = "ultima-nexus-plugins" }
 ultimanexus-jvm-check-format-gradle = { id = "dev.daymor.ultimanexus.jvm.gradle.check.format-gradle", version.ref = "ultima-nexus-plugins" }
+ultimanexus-jvm-check-format-kotlin = { id = "dev.daymor.ultimanexus.jvm.gradle.check.format-kotlin", version.ref = "ultima-nexus-plugins" }
 ----
 
 == Check Bundle
@@ -238,7 +246,7 @@ plugins {
 spotbugsConfig {
     ignoreFailures = false    // Whether to ignore failures
     showStackTraces = true    // Show stack traces in output
-    showProgress = true       // Show analysis progress
+    showProgress = false      // Print per-class analysis progress to stdout
     effort = "MAX"            // Analysis effort: MIN, DEFAULT, MAX
     reportLevel = "LOW"       // Minimum confidence: LOW, MEDIUM, HIGH
     excludeFilterFile = "config/spotbugs/exclude-filter.xml"
@@ -252,7 +260,7 @@ spotbugsConfig {
 ----
 spotbugs.ignoreFailures=false
 spotbugs.showStackTraces=true
-spotbugs.showProgress=true
+spotbugs.showProgress=false
 spotbugs.effort=MAX
 spotbugs.reportLevel=LOW
 spotbugs.excludeFilterFile=config/spotbugs/exclude-filter.xml
@@ -475,6 +483,9 @@ The check module has two plugins with root variants for multi-module builds.
 
 |`format-gradle.root`
 |Formats plugin framework source files (default: `gradle/plugins/src/main/**`). Configurable targets for both `.gradle.kts` and `.kt` files.
+
+|`format-kotlin`
+|Formats every `*.kt` file under `src/` (all source sets, tests included) using ktfmt kotlinlang style at 120 columns, with the licence header. For hand-written Kotlin modules only, not modules receiving generated sources.
 |===
 
 === Gradle Formatting Features
@@ -528,7 +539,7 @@ plugins {
 |`pmd.useTestRulesetForMain` |`false` |`pmd` |Use the test ruleset for `pmdMain`
 |`spotbugs.ignoreFailures` |`false` |`spotbugs` |Whether to ignore failures
 |`spotbugs.showStackTraces` |`true` |`spotbugs` |Show stack traces in output
-|`spotbugs.showProgress` |`true` |`spotbugs` |Show analysis progress
+|`spotbugs.showProgress` |`false` |`spotbugs` |Print per-class analysis progress to stdout (ignores Gradle's log level)
 |`spotbugs.effort` |`MAX` |`spotbugs` |Analysis effort (MIN, DEFAULT, MAX)
 |`spotbugs.reportLevel` |`LOW` |`spotbugs` |Minimum confidence (LOW, MEDIUM, HIGH)
 |`spotbugs.excludeFilterFile` |_(auto)_ |`spotbugs` |Path to exclude filter XML
@@ -554,7 +565,7 @@ The check tasks run in this order:
 4. SpotBugs (preceded by `mergeSpotBugsFilter`)
 
 This ensures code is formatted before style checks run.
-The merge tasks depend on `compileJava` and run automatically before their respective analysis tools.
+The merge tasks run after `compileJava` when it is in the build (the analysis tools depend on it) and automatically before their respective analysis tools; they do not trigger compilation themselves, so the quality export needs no compiled classes.
 
 == Running Quality Checks
 
@@ -563,8 +574,14 @@ The merge tasks depend on `compileJava` and run automatically before their respe
 # Run all quality checks (no tests)
 ./gradlew qualityCheck
 
-# Run checks with auto-formatting
+# Fast subset: formatting check, Checkstyle, PMD, javac -Werror
+./gradlew qualityFast
+
+# Full gate (read-only, no source rewriting)
 ./gradlew qualityGate
+
+# Apply automatic formatting
+./gradlew qualityFix
 
 # Run individual checks
 ./gradlew checkstyleMain

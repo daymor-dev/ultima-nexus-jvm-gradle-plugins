@@ -15,6 +15,8 @@
  */
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.DependencyScope
+import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
+import dev.daymor.ultimanexus.jvm.gradle.util.AnnotationDrivenDependencyAdvice
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults.UltimaNexusJvm.CatalogLibrary
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.Fallbacks
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibraryOrNull
@@ -71,5 +73,21 @@ dependencies {
     add(
         DependencyScope.IMPLEMENTATION,
         frontendDependency(CatalogLibrary.CONTRACT_UI, Fallbacks.ULTIMA_NEXUS_JVM_APPLICATION_CONTRACT_UI)
+    )
+}
+
+plugins.withId(PluginIds.Check.DEPENDENCIES) {
+    AnnotationDrivenDependencyAdvice.apply(
+        extensions.findByName("dependencyAnalysis"),
+        listOf(
+        "org.thymeleaf:thymeleaf",
+        "org.webjars.npm:htmx.org",
+        "io.github.wimdeblauwe:htmx-spring-boot",
+        "org.springframework.boot:spring-boot-starter-thymeleaf",
+        "dev.daymor.ultimanexus.jvm:application-contract-ui",
+        "dev.daymor.ultimanexus.jvm:configuration-spring-frontend",
+        ),
+        emptyList(),
+        emptyList(),
     )
 }

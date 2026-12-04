@@ -1,0 +1,221 @@
+= Exporting the Quality Tool Setup
+:toc: left
+:toclevels: 3
+
+The `exportQualityTools` task writes one JSON file that describes how the build runs Checkstyle, PMD, SpotBugs and `javac`.
+A tool that works outside Gradle, for example an editor integration or a command line launcher, reads the file and runs Checkstyle, PMD and plain `javac` on a few edited files in seconds, without starting Gradle.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.check.quality-export`
+
+The plugin is part of the xref:check-plugins.adoc[check bundle]. It can also be applied on its own to every project that has the Java plugin:
+
+[source,kotlin]
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.check.quality-export")
+}
+----
+
+== Usage
+
+[source,bash]
+----
+./gradlew exportQualityTools
+----
+
+The task is registered on the root project and covers every project that applies the plugin and the Java plugin.
+Each such project also gets an `exportProjectQualityTools` task that writes its part of the file; the root task merges them.
+
+The plugin must also be applied to the root project, which is where `exportQualityTools` lives (the `gradle-project-root` bundle does it).
+The root project finds the Java projects among the projects the settings include (the project-structure plugin publishes the exact list; without it the same directory scan is used).
+`qualityExport.projects` replaces that list.
+See xref:isolated-projects.adoc[Isolated Projects] for why.
+
+[cols="1,3"]
+|===
+|Gradle property |Meaning
+
+|`qualityExport.outputFile`
+|Where to write the file, absolute or relative to the root project directory. Default: `build/quality-tools/tools.json`.
+
+|`qualityExport.projects`
+|Comma separated project paths to export, for example `:a,:b:c`. Default: every project. A launcher that needs one project exports just that project and stays fast on a large build.
+|===
+
+[source,bash]
+----
+./gradlew exportQualityTools -PqualityExport.outputFile=build/tools.json
+./gradlew exportQualityTools -PqualityExport.projects=:lib
+----
+
+Every exported project also keeps its own fragment, `build/quality-tools/project.json` below the project directory, with the same project object that goes into the merged file (`exportProjectQualityTools` writes it).
+A consumer that needs one project reads that small file instead of the whole export, which can be tens of megabytes on a large build.
+
+== What the task does
+
+* It reads configuration only and compiles nothing, so it also works on a project whose source does not compile yet.
+  It runs the tasks that produce the files it names: `extractCheckstyleDefaults`, `mergePmdFilter` and `mergeSpotBugsFilter`. These need only the check configuration artifact; they run after `compileJava` when the build compiles anyway, and the real `pmd*` and `spotbugs*` tasks still depend on `compileJava`.
+  Class directories and compile classpaths are resolved to file paths without building them: the jars and class directories of other projects are listed even if they do not exist yet.
+* It can share one invocation with the compile tasks (`./gradlew compileJava exportQualityTools`). The compile classpath and annotation processor path are recorded as path strings (data), not as file inputs, so the class directories other projects produce are not undeclared inputs of the export (Gradle's `implicit dependency` validation). The only compile output it reads is the main class directory of its own project, to tell whether the project was compiled; that is a declared input and the export runs after `compileJava` when both are in the plan (`mustRunAfter`, no dependency: the export alone still compiles nothing).
+* When the project has not been compiled, the rule suppressions that annotation processors emit are not part of the merged PMD ruleset and SpotBugs filter. The tool entry says so in `notes`.
+* A configuration file that does not exist is left out of `configFiles` and listed in `absent` with a reason instead of failing the export.
+* All dependencies (tool classpaths, compile classpaths, annotation processor paths) are declared as task inputs and resolved when the task executes, never while the build is configured.
+* The task is compatible with the configuration cache and is up to date when no input changed.
+* Tools that a project does not apply are left out of its `tools` object.
+
+== File format
+
+The file is UTF-8 JSON. Every path is absolute. `schemaVersion` is `1`; a change of key names or meaning increments it, adding keys does not.
+
+[source,json]
+----
+{
+  "schemaVersion": 1,
+  "generator": "dev.daymor.ultimanexus.jvm.gradle.check.quality-export",
+  "rootDir": "/work/example",
+  "projects": [
+    {
+      "path": ":lib",
+      "dir": "/work/example/lib",
+      "buildDir": "/work/example/lib/build",
+      "tools": {
+        "checkstyle": {
+          "version": "10.21.0",
+          "classpath": ["/home/user/.gradle/caches/.../checkstyle-10.21.0.jar"],
+          "extraClasspath": [],
+          "configFiles": [],
+          "configText": "/work/example/lib/build/quality-tools/config/checkstyle.xml",
+          "configProperties": {"checkstyle.header.file": "/work/example/lib/build/checkstyle-defaults/checkstyle-header-default.txt"},
+          "settings": {"maxWarnings": "0", "maxErrors": "0", "configDirectory": "/work/example/config/checkstyle"}
+        },
+        "pmd": {
+          "version": "7.9.0",
+          "classpath": [],
+          "extraClasspath": [],
+          "configFiles": ["/work/example/lib/build/pmd/merged-ruleset.xml"],
+          "configText": null,
+          "configProperties": {},
+          "settings": {"ruleSets": ""}
+        },
+        "spotbugs": { "...": "same keys; extraClasspath holds the SpotBugs plugin jars, configFiles the exclude filter" }
+      },
+      "sourceSets": [
+        {
+          "name": "main",
+          "javaSourceDirs": ["/work/example/lib/src/main/java"],
+          "resourceDirs": ["/work/example/lib/src/main/resources"],
+          "classesDirs": ["/work/example/lib/build/classes/java/main"],
+          "generatedSourcesDir": "/work/example/lib/build/generated/sources/annotationProcessor/java/main",
+          "compileClasspath": [],
+          "runtimeClasspath": [],
+          "annotationProcessorPath": [],
+          "toolchainLanguageVersion": "21",
+          "release": "17",
+          "sourceCompatibility": "17",
+          "targetCompatibility": "17",
+          "javac": {
+            "compilerArgs": ["-Xlint:all", "-Werror", "-parameters"],
+            "encoding": "UTF-8",
+            "parameters": true,
+            "release": "17"
+          },
+          "pmd": { "ruleSetFiles": ["/work/example/lib/build/pmd/merged-ruleset.xml"] }
+        }
+      ]
+    }
+  ]
+}
+----
+
+=== Tool keys
+
+[cols="1,3"]
+|===
+|Key |Meaning
+
+|`version`
+|The tool version the build uses.
+
+|`classpath`
+|The files the tool runs from, as resolved by the build.
+
+|`extraClasspath`
+|Further jars the tool loads (SpotBugs plugins).
+
+|`configFiles`
+|Rule or filter files as they exist on disk: the merged PMD ruleset (the base ruleset plus rule suppressions emitted by annotation processors) and the merged SpotBugs exclude filter. Files that do not exist are omitted here and listed in `absent`.
+
+|`absent`
+|Configuration files the export names that do not exist, as objects with `file` and `reason`. Empty when everything exists.
+
+|`notes`
+|Plain-text remarks about the entry, for example that the project has not been compiled, so rule suppressions emitted by annotation processors are not merged yet.
+
+|`configText`
+|Path of a file holding configuration that the build keeps as text, namely the Checkstyle configuration. The task writes it to a stable file below the project's `build/quality-tools/config`, whether it comes from a project file or from an archive.
+
+|`configProperties`
+|Checkstyle properties used to expand `${...}` references in the configuration, such as the header and suppression file paths.
+
+|`settings`
+|Further tool settings as strings: Checkstyle `maxWarnings`, `maxErrors` and `configDirectory`; PMD `ruleSets` (built-in rulesets, comma separated); SpotBugs `effort` and `reportLevel`.
+|===
+
+=== Source set keys
+
+[cols="1,3"]
+|===
+|Key |Meaning
+
+|`javaSourceDirs`, `resourceDirs`
+|The source and resource directories. They may not exist yet.
+
+|`classesDirs`
+|Where `compileJava` writes class files for the source set.
+
+|`generatedSourcesDir`
+|Where annotation processors write generated sources. Tools should not report on files below it.
+
+|`compileClasspath`
+|The resolved compile classpath, including the class directories of other projects.
+
+|`runtimeClasspath`
+|The resolved runtime classpath of the source set: for a test source set everything a test JVM needs (runtime-only dependencies, the test engine and launcher, other projects' outputs). Tools that run tests, for example a plain `java` launch of the JUnit Platform console, start from it.
+
+|`annotationProcessorPath`
+|The resolved annotation processor path.
+
+|`toolchainLanguageVersion`
+|The language version of the configured Java toolchain, or absent when none is configured.
+
+|`release`, `sourceCompatibility`, `targetCompatibility`
+|The `--release` level and the source and target levels of the compile task, when set.
+
+|`javac.compilerArgs`
+|The arguments the compile task passes to `javac`, in order: its `compilerArgs` (for example `-Xlint:all` and `-Werror`), the arguments of its argument providers (annotation processor options), and the flags Gradle derives from `debug`, `deprecation` and `warnings`.
+
+|`javac.encoding`, `javac.release`
+|The values for `-encoding` and `--release`. A launcher adds them to the command line itself.
+
+|`javac.parameters`
+|True when `-parameters` is among the arguments.
+
+|`pmd.ruleSetFiles`
+|The rulesets the PMD task of this source set uses; test source sets may use a relaxed ruleset. Rulesets that do not exist are listed in `pmd.absent` with a reason.
+|===
+
+== Running the tools without Gradle
+
+A launcher assembles the command lines from the file.
+
+Plain `javac`::
+`javac` with `-d <scratch dir>`, `-cp` set to the `compileClasspath` plus the `classesDirs` of the source set, `-processorpath` set to `annotationProcessorPath`, `-s` set to `generatedSourcesDir`, `-encoding` and `--release` from the `javac` object, then `javac.compilerArgs` and the edited files.
+Compile into a scratch directory so the build output stays untouched.
+
+Checkstyle::
+Run `com.puppycrawl.tools.checkstyle.Main` with the tool `classpath`, `-c` set to `configText`, one `-p` file with the `configProperties` and the edited files.
+
+PMD::
+Run `net.sourceforge.pmd.cli.PmdCli check` with the tool `classpath`, `--rulesets` set to the source set's `pmd.ruleSetFiles`, `--aux-classpath` set to the compile classpath and the class directories, and the edited files.
+
+Regenerate the file with `./gradlew exportQualityTools` when dependencies, tool versions or configuration change; an unchanged build leaves the file untouched.

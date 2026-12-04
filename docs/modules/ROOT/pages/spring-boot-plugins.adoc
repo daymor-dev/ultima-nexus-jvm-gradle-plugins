@@ -96,6 +96,25 @@ plugins {
 |Both get version-managed dependencies
 |===
 
+== Spring Boot Configuration Processor Plugin
+
+Generates Spring Boot's configuration metadata, `META-INF/spring-configuration-metadata.json`, for a module that declares `@ConfigurationProperties`. The metadata gives IDEs completion and documentation for the module's keys, and lets a runtime check tell a mistyped key from a declared one.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-configuration-processor`
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.spring.boot.configuration.processor)
+}
+----
+
+=== What It Does
+
+* Adds `spring-boot-configuration-processor` to `annotationProcessor`, aligned with the Spring Boot BOM (catalog alias `spring-boot-configuration-processor`, or the plugin's Spring Boot version)
+* Makes `processResources` an input of `compileJava`, so keys the module reads without binding them — declared in `src/main/resources/META-INF/additional-spring-configuration-metadata.json` — are merged into the generated file
+* Keeps `additional-spring-configuration-metadata.json` out of the jar, as the Spring Boot plugins do for an application
+
 == Spring Boot Test Dependencies Plugin
 
 Adds common Spring Boot test dependencies.
@@ -208,6 +227,117 @@ plugins {
 * Disables AOT processing when no main source exists (e.g., starter modules)
 
 NOTE: The AOT compile tasks are exempt from `-Werror` by the xref:java-plugins.adoc[compile-java] plugin — Spring AOT-generated sources are machine-written and read a wide dependency surface that javac flags with mandatory classfile diagnostics.
+
+== Spring Boot AOT Cache Plugin
+
+Builds a JVM AOT cache for the packaged application, cutting startup time without a native image
+and without touching application code.
+
+The JVM loads, links and initialises the same classes on every start. The AOT cache (JEP 483 / 514,
+Java 24+) records that work once and replays it — for a Spring application, which touches thousands
+of classes before its first request, it is the largest startup win available on the JVM short of a
+native image. Combined with Spring's own AOT processing it roughly halves startup.
+
+Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.feature.spring-boot-aot-cache`
+
+[source,kotlin]
+----
+plugins {
+    alias(libs.plugins.ultimanexus.jvm.feature.spring.boot.aot.cache)
+}
+----
+
+=== Usage
+
+[source,bash]
+----
+./gradlew aotRun
+----
+
+`aotRun` builds the cache if needed and starts the packaged application with both optimisations. Assembling that command by hand is easy to get subtly wrong, and a run missing either flag silently measures unoptimised startup.
+
+[IMPORTANT]
+====
+The two optimisations are independent and **multiply**, which is why the training run and `aotRun` both set `-Dspring.aot.enabled=true`. Spring AOT replaces reflective bean definitions with generated code; the JVM cache replays the class loading and linking that generated code still performs. They must agree: Spring's AOT context loads a *different* set of classes from the reflective one, so a cache trained without the flag misses on nearly every lookup of a run that sets it. Opt out of the pairing with `aotCacheConfig { springAotEnabled = false }`.
+
+Measured on a Spring Boot 4 application over PostgreSQL, best of two runs each:
+
+[cols="2,1"]
+|===
+| Configuration | Startup
+
+| Neither | 4.98 s
+| Spring AOT only | 4.01 s
+| JVM AOT cache only | 3.32 s
+| **Both** | **2.82 s**
+|===
+====
+
+[NOTE]
+====
+The training run boots the **packaged** application, so every service its context touches must be reachable while it runs. Spring Boot's Docker Compose support cannot supply them — it is a `developmentOnly` dependency, deliberately absent from the packaged jar.
+
+So when the project ships a `docker-compose.yaml`, the plugin starts it, discovers the host port Docker published for the database service, and points the run at it. This applies to **both** `aotCacheTrainingRun` and `aotRun` — a cache trained against a database is useless if the run consuming it cannot reach one. An application already runnable with `bootRun` needs no configuration here at all.
+
+Override the pieces that do not match:
+
+[source,kotlin]
+----
+aotCacheConfig {
+    composeFile = "docker-compose.yaml"  // default; empty string opts out
+    databaseService = "database"         // the service the datasource addresses
+    databasePort = 5432                  // its port INSIDE the container
+    trainingJvmArgs = listOf("-Dsome.extra=value")
+}
+----
+
+The host port has to be discovered rather than assumed because a compose file that pins no host port is what stops two projects' databases from colliding — Docker picks a free one, and it is not knowable until the container is up.
+
+A run that fails part-way still writes a cache — one trained on a context that never finished refreshing, smaller than a complete one and worth less. Check the task succeeded, not merely that the file exists.
+====
+
+=== Tasks
+
+`extractBootJar`:: Unpacks the executable jar into the exploded layout the cache is built against.
+`aotCacheTrainingRun`:: Starts the application once with `-XX:AOTCacheOutput` and
+`-Dspring.context.exit=onRefresh`, so it builds the context, writes the cache and exits without
+serving traffic.
+`aotCache`:: The lifecycle task producing `build/aot-cache/app.aot`.
+`aotRun`:: Starts the packaged application with the AOT cache and Spring's AOT context.
+
+=== Configuration
+
+[cols="2,2,3"]
+|===
+| Property | Default | Description
+
+| `cacheFileName`
+| `app.aot`
+| Name of the generated cache file
+
+| `trainingJvmArgs`
+| _empty_
+| Extra JVM arguments for the training run
+
+| `trainingProfiles`
+| _empty_
+| Spring profiles to activate for the training run
+
+| `springAotEnabled`
+| `true`
+| Whether the training run and `aotRun` set `-Dspring.aot.enabled=true`
+|===
+
+[NOTE]
+====
+The training run boots a real application context, so it needs whatever that context needs — a
+reachable database, broker, or any other service the context touches at startup. That is why
+`aotCache` is deliberately not wired into `build`.
+
+The cache is a pure optimisation: a JVM given a stale or unreadable cache warns and runs normally,
+so a rebuilt application is never broken by one. On a toolchain older than Java 24 the tasks report
+why they were skipped rather than failing the build.
+====
 
 == Native Application Bundles
 

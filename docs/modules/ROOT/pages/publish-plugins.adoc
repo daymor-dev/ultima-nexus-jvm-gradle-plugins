@@ -2,7 +2,8 @@
 :toc: left
 :toclevels: 3
 
-The publishing plugins configure Maven Central publishing with POM metadata, GPG signing, sources JAR, and Javadoc JAR generation.
+The publishing plugins configure Maven publishing with POM metadata, GPG signing, sources JAR, and Javadoc JAR generation.
+
 
 == Publishing Approaches
 
@@ -138,7 +139,7 @@ Configure signing credentials via `gradle.properties` or environment variables.
 [source,properties]
 .~/.gradle/gradle.properties (user-level, NOT project-level)
 ----
-signingKey=-----BEGIN PGP PRIVATE KEY BLOCK-----\n...
+signingKey=<armoured private key on one line, with \n for each line break>
 signingPassword=your-key-password
 ----
 
@@ -149,7 +150,7 @@ Store them in `~/.gradle/gradle.properties` (user home directory) or use environ
 
 [source,bash]
 ----
-export SIGNINGKEY="-----BEGIN PGP PRIVATE KEY BLOCK-----..."
+export SIGNINGKEY="<armoured private key on one line, with \n for each line break>"
 export SIGNINGPASSWORD="your-key-password"
 ----
 
@@ -292,7 +293,6 @@ For testing publications locally before pushing to Maven Central:
 ----
 
 This publishes artifacts to `~/.m2/repository/` where they can be consumed by other local projects.
-
 == Properties Reference
 
 [%autowidth.stretch,cols="2,1,2,3"]
@@ -389,3 +389,8 @@ This publishes artifacts to `~/.m2/repository/` where they can be consumed by ot
 |`publish-maven-central-aggregation`
 |Comma-separated module paths for aggregation
 |===
+
+== Large builds: several Maven Central bundles
+
+Maven Central accepts at most 1 GB per bundle. `./gradlew centralBundles` (available with both aggregation conventions) writes `central-bundle-<i>-of-<n>.zip` files of at most 900 MB each (Gradle property `centralBundleMaxMegabytes`, at most 1000) to `build/central-bundles`, in dependency order, with the manifest `central-bundles.txt` and the helper `upload-central-bundles.sh`, which uploads the bundles one after the other and waits for each to be `VALIDATED`. `publishAggregationToCentralPortal` uploads one bundle and fails before uploading when the publications exceed 1 GB.
+A module without Java or Kotlin sources (for example a starter that only carries dependencies) gets a placeholder README in its sources jar and its javadoc jar from `feature.publish-java`; with sources, javadoc runs and its errors fail the build.

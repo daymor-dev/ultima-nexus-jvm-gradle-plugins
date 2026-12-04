@@ -420,7 +420,7 @@ IMPORTANT: Never commit credentials to version control!
 nexusUsername=myuser
 nexusPassword=mypassword
 gpr.user=github-user
-gpr.token=ghp_xxxxxxxxxxxx
+gpr.token=<personal-access-token>
 ----
 
 === Disabling Maven Central
@@ -482,7 +482,7 @@ repositoriesConfig {
 |`repositories.includeMavenLocal`
 |`false`
 |`repositories`
-|Include Maven Local repository
+|Include Maven Local repository. Opt-in only, never implied by a `-SNAPSHOT` version
 
 |`repositories.additional`
 |_(empty)_

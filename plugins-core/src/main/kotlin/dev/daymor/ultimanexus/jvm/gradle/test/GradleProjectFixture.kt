@@ -65,6 +65,21 @@ class GradleProjectFixture(private val projectDir: File) {
             .withArguments(*tasks, "--stacktrace")
             .forwardOutput()
 
+    /**
+     * A runner with Isolated Projects switched on (`org.gradle.unsafe.isolated-projects`, which also needs the
+     * configuration cache). Gradle reports a project reaching into another project's state as a configuration
+     * cache problem and fails the build, so a green run is already the proof; [isolatedProjectsViolations]
+     * names what a failed one complained about.
+     */
+    fun isolatedProjectsRunner(vararg tasks: String): GradleRunner =
+        runner(*tasks, "-Dorg.gradle.unsafe.isolated-projects=true", "--configuration-cache")
+
+    fun buildIsolated(vararg tasks: String): BuildResult = isolatedProjectsRunner(*tasks).build()
+
+    /** The lines of [output] in which Gradle reports an Isolated Projects violation, empty when there are none. */
+    fun isolatedProjectsViolations(output: String): List<String> =
+        output.lines().filter { line -> VIOLATION_MARKERS.any { line.contains(it, ignoreCase = true) } }
+
     fun build(vararg tasks: String): BuildResult = runner(*tasks).build()
 
     fun buildAndFail(vararg tasks: String): BuildResult = runner(*tasks).buildAndFail()
@@ -72,4 +87,8 @@ class GradleProjectFixture(private val projectDir: File) {
     fun help(): BuildResult = build("help")
 
     fun tasks(): BuildResult = build("tasks")
+
+    private companion object {
+        val VIOLATION_MARKERS = listOf("cannot access", "problems found", "isolated projects violation")
+    }
 }

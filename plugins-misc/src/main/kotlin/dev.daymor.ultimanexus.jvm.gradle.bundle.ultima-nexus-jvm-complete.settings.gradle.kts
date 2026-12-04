@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 
-
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PluginIds
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
-import java.io.File
+import dev.daymor.ultimanexus.jvm.gradle.settings.ProjectLifecycleActions
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectDiscovery
 
 /**
  * Complete settings bundle for Ultima Nexus JVM multi-module projects.
@@ -39,6 +39,13 @@ import java.io.File
  * - Property: projectType=platform in gradle.properties
  * - Build file content: java-platform, version-platform, or bundle.platform
  *
+ * Packaging: this plugin lives in the miscellaneous module, next to the project bundles it applies, and that
+ * module depends on the settings module. Applying the plugin therefore puts exactly what its per-project
+ * callbacks look up by id (`pluginManager.apply(id)` only sees plugins already on the class path) on the settings
+ * class path, and only for builds that chose the complete bundle. The settings plugins in the settings module stay
+ * free of the analysis, Spring Boot and Kotlin plugins, which would break plugins that look for each other
+ * (the analysis plugin and Kotlin) in every other consumer.
+ *
  * Usage in settings.gradle.kts:
  * ```kotlin
  * plugins {
@@ -48,56 +55,26 @@ import java.io.File
  *
  * That's it! No need to configure individual build.gradle.kts files.
  */
-plugins {
-    id("dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-jvm-settings")
-}
-
-val platformProjectNames = listOf("platform", "bom", "versions", "version-platform")
-
-val platformPluginPatterns = listOf(
-    "java-platform",
-    "feature.version-platform",
-    "feature.use-all-catalog-versions",
-    "bundle.platform"
-)
+apply(plugin = PluginIds.Bundle.ULTIMA_NEXUS_JVM_SETTINGS)
 
 private val depth = settings.providers.gradleProperty(PropertyKeys.Build.PROJECT_STRUCTURE_DEPTH)
     .orElse(Defaults.PROJECT_STRUCTURE_DEPTH.toString())
     .get()
     .toInt()
 
-private fun isPlatformDirectory(dir: File): Boolean {
-    if (platformProjectNames.any { dir.name.equals(it, ignoreCase = true) }) return true
+private val platformProjectPaths: Set<String> = ProjectDiscovery.directories(
+    providers,
+    layout.rootDirectory,
+    depth,
+    marker = "build.gradle.kts",
+    platformOnly = true
+).map { ":${it.substringAfterLast(java.io.File.separatorChar)}" }.toSet()
 
-    val propsFile = File(dir, "gradle.properties")
-    if (propsFile.exists()) {
-        val props = java.util.Properties().apply { propsFile.inputStream().use { load(it) } }
-        if (props.getProperty("projectType")?.equals("platform", ignoreCase = true) == true) {
-            return true
-        }
-    }
-
-    val buildFile = File(dir, "build.gradle.kts")
-    if (buildFile.exists()) {
-        val content = buildFile.readText()
-        if (platformPluginPatterns.any { content.contains(it) }) return true
-    }
-
-    return false
-}
-
-private val platformProjectPaths: Set<String> = rootDir.walk()
-    .maxDepth(depth)
-    .filter { it.isDirectory && it != rootDir }
-    .filter { File(it, "build.gradle.kts").exists() }
-    .filter { isPlatformDirectory(it) }
-    .map { ":${it.name}" }
-    .toSet()
-
-gradle.beforeProject {
-    when {
-        this == rootProject -> apply(plugin = PluginIds.Bundle.GRADLE_PROJECT_ROOT)
-        path in platformProjectPaths -> apply(plugin = PluginIds.Bundle.PLATFORM)
-        else -> apply(plugin = PluginIds.Bundle.ULTIMA_NEXUS_JVM_APPLICATION)
-    }
-}
+gradle.lifecycle.beforeProject(
+    ProjectLifecycleActions.ApplyBundles(
+        rootPlugin = PluginIds.Bundle.GRADLE_PROJECT_ROOT,
+        platformPlugin = PluginIds.Bundle.PLATFORM,
+        defaultPlugin = PluginIds.Bundle.ULTIMA_NEXUS_JVM_APPLICATION,
+        platformPaths = java.util.LinkedHashSet(platformProjectPaths)
+    )
+)

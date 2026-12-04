@@ -70,7 +70,7 @@ IMPORTANT: Use only in dedicated platform/BOM projects. Cannot be combined with 
 
 == Starter Bundle
 
-For starter subprojects that aggregate dependencies without containing source code.
+For starter subprojects that aggregate dependencies without containing source code. It applies `feature.publish-java`, so a starter publishes a main jar together with the sources and javadoc jars Maven Central requires (placeholders when the module has no code).
 
 Plugin ID:: `dev.daymor.ultimanexus.jvm.gradle.bundle.starter`
 
@@ -165,8 +165,55 @@ Includes:
 * Lombok and JSpecify annotation processing
 * Documentation (auto-detected via `antora-playbook.yml`)
 * **Ultima Nexus starter** (`implementation` — the archetype's starter)
-* **Ultima Nexus annotations** (`compileOnly` — `@GenerateStack`, `@GenerateApplication`, etc.)
+* **Ultima Nexus annotations** (`compileOnly` on every source set — `@GenerateStack`, `@GenerateApplication`, etc.)
 * **Ultima Nexus processor** (`annotationProcessor` — selected from the archetype and Hibernate setting)
+* **Dependency-analysis advice tuned for generated code** (see below)
+* **jOOQ code generation**, including its schema-extraction pass, for the performance archetypes
+* **Protobuf contract extraction** for a gRPC transport, when the project applies `feature.protobuf-codegen`
+
+=== Dependency Analysis
+
+An annotation-driven project references its framework types only from generated sources, which the
+dependency-analysis plugin cannot observe: it sees a module holding a few annotated declarations and
+reports every starter, auto-configuration and annotation processor as unused. That is a property of
+"this project is annotation-driven", which this bundle knows, so it filters the advice itself — the
+aggregator starters, the MapStruct and Lombok processors it contributes, and the used-transitive
+category. A consuming project needs no exclusions of its own beyond those for its own dependencies.
+
+=== jOOQ Code Generation
+
+The performance archetypes persist through jOOQ, whose `Tables.*` are derived from the schema the
+project's own annotation processor emits — so a single compile cannot both emit that schema and
+compile against it. This bundle applies
+xref:persistence-plugins.adoc[`feature.jooq-codegen`] and turns on its schema-extraction pass, since
+both halves are known here. A consuming project sets only the target package:
+
+[source,kotlin]
+----
+jooqCodegenConfig {
+    basePackage = "com.example.app.entity.jooq"
+}
+----
+
+=== Protobuf Contract Extraction
+
+An entity exposed over gRPC gets a generated service that extends the stub base protoc derives from
+a `.proto` contract the project's own annotation processor emits. When the project applies
+xref:transport-plugins.adoc[`feature.protobuf-codegen`], this bundle turns on that plugin's
+schema-extraction pass and names the processor's schema-only option, so a consuming project sets at
+most its tool versions:
+
+[source,kotlin]
+----
+plugins {
+    id("dev.daymor.ultimanexus.jvm.gradle.bundle.ultima-nexus-jvm-application")
+    id("dev.daymor.ultimanexus.jvm.gradle.feature.protobuf-codegen")
+}
+
+protobufCodegenConfig {
+    grpcVersion = "1.81.0"
+}
+----
 
 === Configuration
 
@@ -178,10 +225,27 @@ Includes:
 | `classic-backend`
 | The application shape. Determines the starter and the processor. Supported: `classic-backend`, `classic-fullstack`, `performance-backend`, `performance-fullstack`, `reactive-backend`, `reactive-fullstack`, `base`, `entity-only`.
 
+| `ultimaNexusJvm.persistence`
+| the archetype's own default
+| The persistence backend to assemble, when it should differ from the archetype's. Supported: `jpa`, `jooq`, `jdbc`, `r2dbc`. Setting it drives the processor's default for entities carrying no `@Persist*`, wires the jOOQ code generator when `jooq` is named, and adds that backend's runtime starter — an archetype ships the runtime for its own default and nothing else. Defaults: `jpa` for the classic archetypes, `r2dbc` for the reactive and performance ones.
+
 | `ultimaNexusJvm.useHibernate`
 | `true`
 | Use Hibernate generation. Set to `false` for plain JPA identity methods. Ignored for the reactive archetypes, which persist through R2DBC.
 |===
+
+An application that wants one archetype's HTTP, security and serialization shape with a different
+store names both:
+
+[source,properties]
+----
+ultimaNexusJvm.archetype = classic-backend
+ultimaNexusJvm.persistence = jooq
+----
+
+NOTE: A jOOQ or JDBC application reads a schema it does not create, and has no `ddl-auto` fallback
+the way JPA does, so it also declares a migration runner — `starter-spring-migrations-flyway` or
+`starter-spring-migrations-liquibase`.
 
 === Starter Selection
 
@@ -204,6 +268,26 @@ Includes:
 | `entity-only`
 | none — entity generation only, no application layers
 |===
+
+=== Frontend Selection
+
+The archetype also decides whether a frontend is applied at all. A `-fullstack` archetype ships a
+user interface, so the bundle applies the Vaadin and htmx frontend plugins; a `-backend` archetype
+publishes an API and nothing else, and gets none.
+
+That is worth stating because applying them to a backend project is not merely redundant: Vaadin's
+dev server then looks for a frontend the application does not have, and the app fails to start until
+`vaadin.productionMode` is set — a setting whose only purpose is to quiet a frontend nobody asked
+for.
+
+A `-fullstack` archetype that also persists through jOOQ receives both through the
+`bundle.ultima-nexus-jvm-application-with-jooq` aggregator, so Vaadin and jOOQ are contributed from
+one classloader (see that plugin for the upstream ordering bug it works around). Consumers do not
+apply it themselves — the archetype does.
+
+Without jOOQ there is no ordering constraint to satisfy, so a `-fullstack` archetype on JPA or R2DBC
+applies the two frontend plugins directly rather than through the aggregator. Routing every fullstack
+project through it would put the jOOQ codegen plugin on a build that has no schema for it to read.
 
 === Processor Selection
 
@@ -248,6 +332,10 @@ ultima-nexus-jvm-processor = { module = "dev.daymor.ultimanexus.jvm:processor-ja
 
 If these catalog entries are present, they take precedence over the fallback coordinates.
 
+=== Annotation Module Scope
+
+The framework's annotations are retained in the class file, so javac reads them again whenever it compiles against an annotated class, and a build treating warnings as errors fails when the annotation module is missing from that compilation. The bundle therefore adds the annotation module as `compileOnly` to the main source set *and* to every other source set — the test suites included, and any added later — because each of them compiles against the main classes. It stays off every runtime classpath.
+
 == Schema Docs Plugin
 
 Registers an opt-in `generateSchemaDocs` task that collects the Mermaid ER and DBML schema documentation the annotation processor generates into a single output directory, ready to embed in a docs site.
@@ -276,6 +364,8 @@ plugins {
 
 Includes: Spring Boot library + quality checks + testing + reporting + publishing + Lombok + JSpecify + documentation.
 
+It also adds the framework's annotation module through `compileOnlyApi`, overridable with the `ultima-nexus-jvm-annotation` catalog entry. A shared library may declare a profile — an annotation of its own composing framework annotations — or annotated types that another module uses; that module reads the framework annotations from the library's class files, so it needs them on its compile classpath, never on its runtime classpath. The library's own test suites get the module through `compileOnly`.
+
 == Properties Reference
 
 [cols="2,1,3"]
@@ -285,6 +375,10 @@ Includes: Spring Boot library + quality checks + testing + reporting + publishin
 | `ultimaNexusJvm.archetype`
 | `classic-backend`
 | Application shape: `classic-backend`, `classic-fullstack`, `performance-backend`, `performance-fullstack`, `reactive-backend`, `reactive-fullstack`, `base`, or `entity-only`
+
+| `ultimaNexusJvm.persistence`
+| the archetype's default
+| Persistence backend, when it should differ from the archetype's: `jpa`, `jooq`, `jdbc`, or `r2dbc`
 
 | `ultimaNexusJvm.useHibernate`
 | `true`

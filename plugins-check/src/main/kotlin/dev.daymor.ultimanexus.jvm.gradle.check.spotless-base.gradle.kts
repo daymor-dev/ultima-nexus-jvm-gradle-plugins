@@ -53,5 +53,7 @@ tasks.spotlessApply { group = Defaults.TaskGroup.BUILD }
 
 tasks {
     named("qualityCheck") { dependsOn(tasks.spotlessCheck) }
-    named("qualityGate") { dependsOn(tasks.spotlessApply) }
+    named("qualityFast") { dependsOn(tasks.spotlessCheck) }
+    named("qualityGate") { dependsOn(tasks.spotlessCheck) }
+    named("qualityFix") { dependsOn(tasks.spotlessApply) }
 }

@@ -183,6 +183,72 @@ Performance tests disable ByteBuddy by default to avoid instrumentation overhead
 JaCoCo code coverage is enabled by default for all suites except performance tests.
 Performance tests disable JaCoCo because JMH forks its own JVM processes, making JaCoCo instrumentation ineffective for benchmark code.
 
+[#default-timeouts]
+=== Default Timeouts
+
+A hung test must fail the build, not block it forever (a deadlocked Spring context start once held a build queue for hours).
+Every suite therefore carries two timeouts out of the box, with no configuration:
+
+* a *JUnit Jupiter timeout*, set as the system property `junit.jupiter.execution.timeout.default`. It bounds each test method and each lifecycle method individually, `@BeforeAll` included, so a context that never finishes starting fails with a clear `TimeoutException` message naming the method while the rest of the suite continues.
+* a *Gradle `Test.timeout`* on the task, the outer net: it interrupts the whole task when a hang escapes JUnit (a deadlocked JVM, a blocked shutdown).
+
+[cols="2,1,1"]
+|===
+|Suite |JUnit timeout per test |Gradle task timeout
+
+|`test` (unit)
+|2 minutes
+|15 minutes
+
+|`integrationTest`
+|5 minutes
+|30 minutes
+
+|`functionalTest`
+|10 minutes
+|60 minutes
+
+|`performanceTest`
+|off
+|off
+
+|custom suites (for example `smokeTest`)
+|5 minutes
+|30 minutes
+|===
+
+Change or disable them with properties (`gradle.properties` or `-P`). A suite property beats the global property, which beats the default:
+
+[source,properties]
+----
+# One suite
+test.suite.functionalTest.timeout.junit=20m
+test.suite.functionalTest.timeout.gradle=2h
+
+# All suites that have a default
+test.timeout.junit=15m
+test.timeout.gradle=90m
+
+# Disable
+test.suite.integrationTest.timeout.junit=off
+test.timeout.gradle=0
+----
+
+A value is a whole number with an optional unit: `90s`, `5m`, `2h` (minutes when there is no unit). `off`, `none`, `false` and `0` disable the timeout. An invalid value fails the build and names the property. The global properties never switch `performanceTest` on; set `test.suite.performanceTest.timeout.junit` or `.timeout.gradle` for that.
+
+A single test that is legitimately slower opts out with JUnit's own annotation, which wins over the default:
+
+[source,java]
+----
+@Timeout(value = 30, unit = TimeUnit.MINUTES)
+@Test
+void rebuildsTheWholeIndex() { ... }
+----
+
+More specific JUnit settings in your own `junit-platform.properties` (for example `junit.jupiter.execution.timeout.lifecycle.method.default`) also take precedence over the default.
+
+NOTE: *Compatibility.* A test that ran longer than its suite default used to pass and now fails with a timeout message, for example `testRebuild() timed out after 2 minutes`. Fix it with `@Timeout` on that test or raise the suite property.
+
 == Test Fixtures Plugin
 
 Enables sharing test utilities across projects using Gradle's `java-test-fixtures` feature.
@@ -313,14 +379,41 @@ context-booting-suite default.
 |Per-suite parallel test processes
 
 |`test.forkEvery`
-|`0` (`1` for `performanceTest`)
+|`0` (`64` for `integrationTest` and `functionalTest`, `1` for `performanceTest`)
 |`test-suites`
-|How many test classes share one forked JVM; `0` reuses a single JVM for the whole suite. `performanceTest` defaults to `1` so JIT state from an earlier class cannot skew a benchmark.
+|How many test classes share one forked JVM; `0` reuses a single JVM for the whole suite. The context-booting suites `integrationTest` and `functionalTest` recycle the JVM every `64` classes by default; a consumer with heap trouble sets a lower value through `test.suite.<name>.forkEvery`. `performanceTest` defaults to `1` so JIT state from an earlier class cannot skew a benchmark.
 
 |`test.suite.<name>.forkEvery`
 |_(inherits `test.forkEvery`)_
 |`test-suites`
 |Per-suite fork interval
+
+|`test.timeout.junit`
+|per suite (see <<default-timeouts>>)
+|`test`, `test-suites`
+|JUnit Jupiter default timeout (`junit.jupiter.execution.timeout.default`) of every suite with a default; `off` or `0` disables.
+
+|`test.timeout.gradle`
+|per suite (see <<default-timeouts>>)
+|`test`, `test-suites`
+|Gradle `Test.timeout` of every suite with a default; `off` or `0` disables.
+
+|`test.suite.<name>.timeout.junit`
+|_(inherits `test.timeout.junit`)_
+|`test`, `test-suites`
+|Per-suite JUnit timeout; `<name>` is `test` for the unit suite. Also switches `performanceTest` on.
+
+|`test.suite.<name>.timeout.gradle`
+|_(inherits `test.timeout.gradle`)_
+|`test`, `test-suites`
+|Per-suite Gradle task timeout.
+
+|`test.contextBootingConcurrency`
+|_(unset: no limit)_
+|`test-suites`
+|How many `integrationTest` / `functionalTest` tasks of the whole build may run at the same time, independently
+of `--max-workers`. Lets one invocation request many projects' suites, so the build is configured once,
+without starting more large test JVMs than the machine's memory holds.
 
 |`test.suite.<name>.showStandardStreams`
 |_(inherits global)_
@@ -342,3 +435,146 @@ context-booting-suite default.
 |`test-suites`
 |Per-suite JaCoCo coverage setting
 |===
+
+== Test performance measurements
+
+Measured 2026-10-22 on a 16-CPU, 9 GB WSL2 host, Gradle 9.8.0, one build at a time (`--max-workers=1`,
+`--no-build-cache`, the suite task cleaned before every run, so every run executes every test). The variants use
+only existing properties; the Spring context cache variant passed `spring.test.context.cache.maxSize` to the test
+JVM through an init script (there is no plugin property for it, see the verdict).
+
+*Application `:app:functionalTest`* (a Spring Boot application) (47 classes, 648 tests, 0 failures, 48 skipped; plugin defaults for heap and forks).
+Run time of the whole Gradle invocation, tests plus configuration:
+
+[%autowidth]
+|===
+|Variant |Run 1 |Run 2
+
+|Former plugin default (`forkEvery` 8)
+|204 s
+|201 s
+
+|`test.suite.functionalTest.forkEvery=0`
+|119 s
+|120 s
+
+|`test.suite.functionalTest.forkEvery=64`
+|119 s
+|121 s
+
+|`forkEvery=0` and Spring context cache `maxSize=64` (default 32)
+|121 s
+|121 s
+|===
+
+*Framework `:example-spring-customized:functionalTest`* (71 classes, 2790 tests, 0 failures, 358 skipped; the
+framework sets 2g heap, one fork, `forkEvery` 64 in its `gradle.properties`; `-Pexamples.frameworkFromSource=true`).
+The invocation includes about two minutes of configuring 474 projects. One run per variant, because a run takes ten
+minutes; the 64 run partly overlapped another build for its first seconds, so treat the three numbers as one
+sample, not as a ranking:
+
+[%autowidth]
+|===
+|Variant |Run time
+
+|`forkEvery=64` (framework setting)
+|663 s
+
+|`forkEvery=8` (former plugin default)
+|609 s
+
+|`forkEvery=0`
+|564 s
+|===
+
+Verdict:
+
+* On the application, recycling the test JVM every 8 classes costs about 40 % of the suite time (each new JVM boots its
+  Spring contexts again). `forkEvery` 0 and 64 are the same here because the suite
+  has fewer than 64 classes. The default is therefore now 64, as the framework
+  already sets.
+* On the framework example the three variants are within 15 % of each other, a spread the single runs cannot
+  separate from noise.
+* A larger Spring context cache did not help (121 s against 119 s): the suite creates fewer distinct contexts per JVM
+  than the default 32 entries.
+* The plugin default for the context-booting suites moved from 8 to 64 on 2026-10-22 because of these numbers: 64
+  is as fast as never recycling on the application and costs nothing measurable on the framework example, whose
+  largest suite (2790 tests) already runs at 64. Recycling still bounds heap growth of suites that keep every
+  context reachable, a failure mode that is a slow thrash rather than an error. `0` still means never recycle.
+  The heap measurements below confirm that 64 stays far below the heap limit.
+
+=== Heap pressure at `forkEvery` 64
+
+Measured 2026-10-23 on the same host (16 CPUs, 9945 MB RAM), Gradle 9.8.0, `--max-workers=1`, `--no-build-cache`,
+the suite task cleaned before every run. No plugin change was needed: an init script passed with `-I` added
+`-Xlog:gc:file=<dir>/<project>-<task>-%p.log` to every `Test` task, which writes one GC log per forked test JVM
+(`%p` is the process id). The table is parsed from those logs: *peak before GC* is the largest heap in use just
+before any collection, *peak after GC* the largest heap in use just after a collection (this includes young survivors,
+so it over-states the live set), *max pause* the longest stop-the-world pause of any test JVM, *full GCs* the number of
+Full GC events of all forked JVMs. The collector is G1 (the JDK default).
+
+[%autowidth]
+|===
+|Suite (max heap of its test JVM) |`forkEvery` |Test JVMs |Peak before GC |Peak after GC |Full GCs |Max pause |Run time |Machine idle
+
+|Application `:app:functionalTest`, 648 tests (3 GB, the plugin default for context-booting suites)
+|64
+|1
+|331 MB
+|194 MB
+|0
+|17 ms
+|118 s (green)
+|yes
+
+|Application, same
+|8
+|5
+|264 MB
+|152 MB
+|0
+|14 ms
+|251 s (1 test failed, see below)
+|no, a scratch tool ran at the same time
+
+|Application, same, repeat
+|8
+|5
+|287 MB
+|141 MB
+|0
+|15 ms
+|223 s (the same test failed)
+|no, other builds were queued
+
+|Framework `:example-spring-customized:functionalTest`, 2790 tests (2 GB, set by the framework)
+|64
+|3
+|1673 MB
+|1304 MB
+|0
+|44 ms
+|683 s (green)
+|yes (the queue held only this build)
+
+|Framework, same
+|8
+|17
+|1430 MB
+|1024 MB
+|0
+|40 ms
+|1439 s (green)
+|no, other builds shared the machine for most of the run, so the run time is not comparable
+|===
+
+Decision: *keep 64.* On the application the test JVM peaks at about a tenth of its 3 GB; on the framework example, the
+largest suite (71 classes, three JVMs at 64), the heap in use after a collection peaks at 1304 MB of the 2 GB the
+framework sets (64 %), no JVM ran a single Full GC and the longest pause was 44 ms. Recycling every 8 classes lowers
+the peak by about a fifth (1304 MB to 1024 MB) at the price of six times as many JVM boots. A suite whose peak after
+GC approaches the limit (or that logs Full GCs) should first raise `test.suite.<name>.maxHeapSize`, and lower
+`test.suite.<name>.forkEvery` only if raising the heap does not help. To measure a suite, run it with an init script
+that adds `-Xlog:gc:file=...-%p.log` to the `Test` tasks and read the `->` figures of the `Pause` lines.
+
+The one application test that failed at `forkEvery` 8 (the same test in both runs, passing at 64) is not heap
+pressure: no JVM ran a Full GC. It depends on which classes share a JVM and is a matter for the application's own suite.

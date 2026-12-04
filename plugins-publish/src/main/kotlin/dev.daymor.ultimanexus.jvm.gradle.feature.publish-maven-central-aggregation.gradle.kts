@@ -16,6 +16,7 @@
 
 import dev.daymor.ultimanexus.jvm.gradle.config.Defaults
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.util.CentralBundles
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
 
 /**
@@ -53,8 +54,13 @@ import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
  * MAVENCENTRALPASSWORD=<your-token-password>
  * ```
  *
- * Publish command:
+ * Publish command (one bundle, at most 1 GB; larger builds fail early with a pointer to the task below):
  *   ./gradlew publishAggregationToCentralPortal
+ *
+ * Large builds (Maven Central accepts at most 1 GB per bundle): `./gradlew centralBundles` splits the publications
+ * into bundles of at most 900 MB (Gradle property centralBundleMaxMegabytes, at most 1000), in dependency order, in
+ * build/central-bundles (central-bundle-<i>-of-<n>.zip, central-bundles.txt and upload-central-bundles.sh, which
+ * uploads them in order and waits for each to be VALIDATED).
  */
 plugins {
     id("com.gradleup.nmcp.aggregation")
@@ -64,17 +70,24 @@ repositories {
     mavenCentral()
 }
 
+fun credential(property: String, environment: String): Provider<String> =
+    providers.gradleProperty(property)
+        .orElse(providers.environmentVariable(environment))
+        .orElse(
+            providers.provider {
+                throw GradleException(
+                    "No Maven Central Portal token: set the Gradle property $property " +
+                        "(for example ORG_GRADLE_PROJECT_$property) or the environment variable $environment " +
+                        "to the user token generated at https://central.sonatype.com/account."
+                )
+            }
+        )
+
 nmcpAggregation {
     centralPortal {
-        username =
-            project.findPropertyOrNull(PropertyKeys.Publish.MAVEN_CENTRAL_USERNAME)
-                ?: System.getenv("MAVENCENTRALUSERNAME")
-                ?: ""
-        password =
-            project.findPropertyOrNull(PropertyKeys.Publish.MAVEN_CENTRAL_PASSWORD)
-                ?: System.getenv("MAVENCENTRALPASSWORD")
-                ?: ""
-        publishingType = "AUTOMATIC"
+        username = credential(PropertyKeys.Publish.MAVEN_CENTRAL_USERNAME, "MAVENCENTRALUSERNAME")
+        password = credential(PropertyKeys.Publish.MAVEN_CENTRAL_PASSWORD, "MAVENCENTRALPASSWORD")
+        publishingType = providers.gradleProperty(PropertyKeys.Publish.PUBLISHING_TYPE).orElse("USER_MANAGED")
     }
 }
 
@@ -84,9 +97,12 @@ project.findPropertyOrNull(PropertyKeys.Publish.MODULES)?.let { modules ->
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .forEach { modulePath ->
-            dependencies.add("nmcpAggregation", project(modulePath))
+            dependencies.add("nmcpAggregation", dependencyFactory.createProjectDependency(modulePath))
         }
 }
+
+CentralBundles.register(project, nmcpAggregation.allFiles)
+CentralBundles.guardSingleBundleUpload(project, nmcpAggregation.allFiles)
 
 tasks.matching {
     it.name.startsWith("publishAllPublicationsTo") ||

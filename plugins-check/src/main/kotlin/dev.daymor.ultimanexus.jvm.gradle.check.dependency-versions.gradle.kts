@@ -43,12 +43,18 @@ open class DependencyVersionsConfig {
 
 val dependencyVersions = extensions.create<DependencyVersionsConfig>("dependencyVersions")
 
-val checkVersionConsistency by tasks.registering {
+val checkVersionConsistency = tasks.register("checkVersionConsistency") {
     group = "verification"
     description = "Validates dependency version consistency against platform"
 
     val reportFile = project.layout.buildDirectory.file("reports/version-consistency.txt")
     outputs.file(reportFile)
+
+    inputs.property("platformConstraints", provider {
+        configurations.getByName("api").allDependencyConstraints.map { "${it.group}:${it.name}:${it.version}" }.sorted()
+    })
+    inputs.property("excludes", provider { dependencyVersions.excludes.toList() })
+    configurations.findByName("runtimeClasspath")?.let { inputs.files(it).withNormalizer(ClasspathNormalizer::class) }
 
     doLast {
         val report = StringBuilder()

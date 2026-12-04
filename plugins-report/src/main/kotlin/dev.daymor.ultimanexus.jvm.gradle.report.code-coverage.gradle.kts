@@ -15,6 +15,7 @@
  */
 
 import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
+import dev.daymor.ultimanexus.jvm.gradle.util.ProjectLayout
 import dev.daymor.ultimanexus.jvm.gradle.util.PropertyUtils.findPropertyOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.ReportUtils.ensureTestSuitesRegistered
 import dev.daymor.ultimanexus.jvm.gradle.util.ReportUtils.isJacocoEnabledForSuite
@@ -44,6 +45,9 @@ plugins {
     `jacoco-report-aggregation`
     id("dev.daymor.ultimanexus.jvm.gradle.base.lifecycle")
 }
+
+val aggregatesSubprojects: Boolean =
+    path == ":" && ProjectLayout.includedProjects(project).isNotEmpty()
 
 interface CodeCoverageConfigExtension {
     val excludePatterns: ListProperty<String>
@@ -82,7 +86,7 @@ fun excludeFiles(classDirectories: ConfigurableFileCollection) {
 fun configureReport(report: JacocoCoverageReport) {
     report.reportTask {
         group = "reporting"
-        if (subprojects.isEmpty() || project != rootProject) {
+        if (!aggregatesSubprojects) {
             excludeFiles(classDirectories)
         }
     }
@@ -92,7 +96,7 @@ val suiteReports = mutableListOf<JacocoCoverageReport>()
 
 reporting {
     reports {
-        val testCodeCoverageReport by getting(JacocoCoverageReport::class) {
+        val testCodeCoverageReport = getByName<JacocoCoverageReport>("testCodeCoverageReport") {
             configureReport(this)
         }
         suiteReports.add(testCodeCoverageReport)
@@ -129,7 +133,7 @@ reporting.reports {
 
     allTestCodeCoverageReport.reportTask {
         group = "reporting"
-        if (subprojects.isEmpty() || project != rootProject) {
+        if (!aggregatesSubprojects) {
             excludeFiles(classDirectories)
         }
 

@@ -18,9 +18,12 @@ import dev.daymor.ultimanexus.jvm.gradle.config.PropertyKeys
 import dev.daymor.ultimanexus.jvm.gradle.spotless.JavaImportOrderStep
 import dev.daymor.ultimanexus.jvm.gradle.spotless.RegexFormatterStep
 import dev.daymor.ultimanexus.jvm.gradle.spotless.SnippetFixFormatterStep
+import dev.daymor.ultimanexus.jvm.gradle.spotless.SnippetShieldFormatterStep
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.createCheckConfiguration
+import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.resolveLicenseHeader
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.readFromJar
 import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.resolveCheckJarOrNull
+import dev.daymor.ultimanexus.jvm.gradle.util.CheckArtifactUtils.selectLicenseHeader
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.FallbackVersions
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getLibsCatalogOrNull
 import dev.daymor.ultimanexus.jvm.gradle.util.DependencyUtils.getVersionOrNull
@@ -86,13 +89,7 @@ val checkJarFile: File? by lazy {
 
 val companyName: String = project.findPropertyOrNull(PropertyKeys.Format.COMPANY) ?: ""
 
-val rawLicenseHeaderTemplate: String by lazy {
-    checkJarFile?.let { readFromJar(it, "apache-license-header.txt") }
-        ?: "/*\n * Copyright (C) \$YEAR \$COMPANY.\n */"
-}
-val defaultLicenseHeader: String by lazy {
-    rawLicenseHeaderTemplate.replace($$"$COMPANY", companyName)
-}
+val defaultLicenseHeader: String by lazy { resolveLicenseHeader(checkJarFile, companyName) }
 
 val eclipseVersion = libs?.let { getVersionOrNull(it, "eclipse-jdt") } ?: FallbackVersions.ECLIPSE_JDT
 
@@ -106,19 +103,16 @@ spotless.java {
         )
     )
     removeUnusedImports()
+    addStep(SnippetShieldFormatterStep.shield())
 
     val customFormatterFile = formatJavaConfig.formatterConfigFile.orNull
     when {
         customFormatterFile != null -> eclipse(eclipseVersion).configFile(file(customFormatterFile))
-        checkJarFile != null -> eclipse(eclipseVersion)
-            .configFile(
-                zipTree(checkJarFile!!)
-                    .matching { include("java-formatter.xml") }
-                    .singleFile
-            )
+        checkJarFile != null -> eclipse(eclipseVersion).configXml(readFromJar(checkJarFile!!, "java-formatter.xml"))
         else -> eclipse(eclipseVersion)
     }
 
+    addStep(SnippetShieldFormatterStep.restore())
     addStep(SnippetFixFormatterStep.create())
 
     addStep(
@@ -130,12 +124,9 @@ spotless.java {
         )
     )
 
-    val customHeaderText = formatJavaConfig.licenseHeaderText.orNull
-    val customHeaderFile = formatJavaConfig.licenseHeaderFile.orNull
-    val headerToUse = when {
-        customHeaderText != null -> customHeaderText
-        customHeaderFile != null -> file(customHeaderFile).readText()
-        else -> defaultLicenseHeader
-    }
+    val headerToUse = selectLicenseHeader(
+        formatJavaConfig.licenseHeaderText.orNull,
+        formatJavaConfig.licenseHeaderFile.orNull?.let(::file),
+    ) { defaultLicenseHeader }
     licenseHeader(headerToUse, "package")
 }

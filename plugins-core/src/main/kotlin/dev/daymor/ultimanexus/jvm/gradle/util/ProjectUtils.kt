@@ -24,26 +24,22 @@ import org.gradle.api.initialization.Settings
 object ProjectUtils {
 
     fun Settings.includeDir(depth: Int = 1, exclusionPatterns: List<String> = getExclusionPatterns()) {
-        rootDir.walk()
-            .maxDepth(depth)
-            .onEnter { it.isDirectory && !isExcluded(it.toRelativeString(rootDir), it.name, exclusionPatterns) }
-            .filter { dir ->
-                val relativePath = dir.toRelativeString(rootDir)
-                !isExcluded(relativePath, dir.name, exclusionPatterns) &&
-                    File(dir, Defaults.BUILD_GRADLE_KTS).exists() &&
-                    rootDir != dir
+        ProjectDiscovery.directories(
+            providers,
+            layout.rootDirectory,
+            depth,
+            Defaults.BUILD_GRADLE_KTS,
+            exclusionPatterns
+        ).forEach {
+            if (it.contains(File.separatorChar)) {
+                val folder = it.substringBeforeLast(File.separatorChar)
+                val module = it.substringAfterLast(File.separatorChar)
+                include(":$module")
+                project(":$module").projectDir = File(folder, module)
+            } else {
+                include(it)
             }
-            .map { it.toRelativeString(rootDir) }
-            .forEach {
-                if (it.contains(File.separatorChar)) {
-                    val folder = it.substringBeforeLast(File.separatorChar)
-                    val module = it.substringAfterLast(File.separatorChar)
-                    include(":$module")
-                    project(":$module").projectDir = File(folder, module)
-                } else {
-                    include(it)
-                }
-            }
+        }
     }
 
     private fun Settings.getExclusionPatterns(): List<String> =
@@ -55,7 +51,7 @@ object ProjectUtils {
             ?: Defaults.PROJECT_STRUCTURE_EXCLUSIONS
 
     internal fun isExcluded(relativePath: String, dirName: String, patterns: List<String>): Boolean =
-        patterns.any { pattern ->
+        (relativePath.isNotEmpty() && dirName.startsWith(".")) || patterns.any { pattern ->
             when {
                 pattern.startsWith("*") -> dirName.endsWith(pattern.removePrefix("*"))
                 pattern.contains("/") -> relativePath == pattern.replace("/", File.separator)
